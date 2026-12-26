@@ -515,6 +515,27 @@ class TestAccentMacros(unittest.TestCase):
                          u'\N{COMBINING ACUTE ACCENT}'
                          u'x\N{COMBINING ACUTE ACCENT}')
 
+    def test_accent_on_a_long_run_of_combining_marks(self):
+        # up to 30 combining marks, the letter and the accent are composed into
+        # a single character; the macron below doesn't get in the way of this
+        marks = u'\N{COMBINING MACRON BELOW}' * 30
+        self.assertEqual(convert("\\'{e" + marks + 'x}'),
+                         u'\N{LATIN SMALL LETTER E WITH ACUTE}' + marks
+                         + u'x\N{COMBINING ACUTE ACCENT}')
+        # with more of them, the accent is simply added at the end
+        marks = u'\N{COMBINING MACRON BELOW}' * 31
+        self.assertEqual(convert("\\'{e" + marks + 'x}'),
+                         'e' + marks + u'\N{COMBINING ACUTE ACCENT}'
+                         + u'x\N{COMBINING ACUTE ACCENT}')
+        # it is the number of characters that counts, also for characters
+        # outside of the basic multilingual plane
+        marks = u'\N{MUSICAL SYMBOL COMBINING ACCENT}' * 30
+        self.assertEqual(convert("\\'{e" + marks + '}'),
+                         u'\N{LATIN SMALL LETTER E WITH ACUTE}' + marks)
+        marks = u'\N{MUSICAL SYMBOL COMBINING ACCENT}' * 31
+        self.assertEqual(convert("\\'{e" + marks + '}'),
+                         'e' + marks + u'\N{COMBINING ACUTE ACCENT}')
+
     def test_deeply_nested_accents_do_not_blow_up(self):
         # each level adds a single accent; the length of the text used to double
         # with each level instead, so that a hundred characters of input were

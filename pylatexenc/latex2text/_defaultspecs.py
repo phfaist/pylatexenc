@@ -2086,6 +2086,14 @@ unicode_accents_list = (
 
     )
 
+# The largest number of combining marks behind a character with which we still
+# compose the character and its marks.  Composing them involves sorting the
+# marks, and the time this takes grows with the square of their number, so that
+# tens of thousands of marks behind a single character would take very long.
+# The number 30 is the limit that the "Stream-Safe Text Format" of the Unicode
+# Standard Annex 15 sets for such a sequence; ordinary text stays far below it.
+_MAX_COMPOSED_MARKS = 30
+
 def make_accented_char(node, combining, l2tobj):
     if node.nodeargd is not None and node.nodeargd.argnlist:
         nodearg = node.nodeargd.argnlist[0]
@@ -2103,7 +2111,12 @@ def make_accented_char(node, combining, l2tobj):
             ch = u"i"
         if (ch == u"\N{LATIN SMALL LETTER DOTLESS J}"):
             ch = u"j"
-        return _compose_accented_char(str(ch)+marks+combining)
+        # `marks` is a list of characters; the length of the joined string would
+        # not be the number of characters in JavaScript (see `_split_chars()`)
+        accented_ch = str(ch) + u"".join(marks) + combining
+        if len(marks) > _MAX_COMPOSED_MARKS:
+            return accented_ch
+        return _compose_accented_char(accented_ch)
 
     # The argument can already contain combining marks, for instance those that
     # an accent nested in this one left there.  Such a mark belongs to the
@@ -2123,9 +2136,7 @@ def make_accented_char(node, combining, l2tobj):
         j = i + 1
         while j < len(chars) and _is_combining_mark(chars[j]):
             j = j + 1
-        accented.append(
-            getaccented(chars[i], u"".join(chars[i+1:j]), combining)
-        )
+        accented.append( getaccented(chars[i], chars[i+1:j], combining) )
         i = j
 
     return u"".join(accented)
