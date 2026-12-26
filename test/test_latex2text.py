@@ -1432,6 +1432,39 @@ class TestListEnvironments(unittest.TestCase):
                 r'\begin{description}\item[Foo] a\item[Bar] b\end{description}'),
             '\n  Foo a\n  Bar b\n')
 
+    def test_item_lines_are_aligned_with_the_text_after_the_label(self):
+        self.assertEqual(
+            latex_to_text('\\begin{description}\\item[Foo] a\n\nb\\\\c'
+                          '\\item[Quux] d\n\ne\\end{description}'),
+            '\n  Foo a\n\n      b\n      c\n  Quux d\n\n       e\n')
+
+    def test_a_very_wide_label_does_not_set_the_indentation(self):
+        # the lines are aligned with the text after the label, up to a label
+        # width of 80 characters
+        for width in (79, 80):
+            self.assertEqual(
+                latex_to_text('\\begin{description}\\item[' + 'x' * width
+                              + '] a\n\nb\\\\c\\end{description}'),
+                '\n  ' + 'x' * width + ' a\n\n  ' + ' ' * width + ' b\n  '
+                + ' ' * width + ' c\n')
+        # with a wider label, they are not indented any further than that
+        for width in (81, 200):
+            self.assertEqual(
+                latex_to_text('\\begin{description}\\item[' + 'x' * width
+                              + '] a\n\nb\\\\c\\end{description}'),
+                '\n  ' + 'x' * width + ' a\n\n  ' + ' ' * 80 + ' b\n  '
+                + ' ' * 80 + ' c\n')
+
+    def test_deeply_nested_labels_do_not_blow_up(self):
+        # with two more lines in each item, the length of the text used to
+        # triple with each level, so that a few hundred characters of input were
+        # enough to exhaust the memory
+        depth = 8
+        text = latex_to_text('\\begin{itemize}\\item[{' * depth + 'x'
+                             + '}] a\n\nb\n\nc\\end{itemize}' * depth)
+        # the result without the limit has more than 39000 characters
+        self.assertTrue(len(text) < 2000)
+
     def test_explicit_item_label(self):
         # an explicit label is used as the marker and does not advance the
         # counter, as in LaTeX

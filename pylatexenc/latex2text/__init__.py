@@ -638,13 +638,27 @@ def _fmt_indent_block(contents, indent):
     ])
 
 
+# The width, in number of characters, up to which the lines of an item are
+# aligned with the text that follows the item's label; see
+# `_fmt_hanging_indent()`.
+_MAX_ALIGNED_LABEL_WIDTH = 80
+
 def _fmt_hanging_indent(prefix, contents):
-    # Place `prefix` in front of the first line of `contents` and align the
-    # remaining lines with the text that follows the prefix.
+    # Place `prefix`, which is the label of an item and a space, in front of the
+    # first line of `contents` and align the remaining lines with the text that
+    # follows the prefix.
+    #
+    # If the label is wider than `_MAX_ALIGNED_LABEL_WIDTH` characters, then the
+    # remaining lines are only indented as far as for a label of that width.
+    # This bounds the size of the output.  A label can itself contain a list.
+    # If all lines were indented by the width of such a label, whatever its
+    # width, then each level of nested labels would multiply the length of the
+    # text by the number of lines, and a very short input could exhaust the
+    # memory.
     if not contents:
         return prefix.rstrip()
     lines = contents.split('\n')
-    hang = ' ' * _num_chars(prefix)
+    hang = ' ' * min(_num_chars(prefix), _MAX_ALIGNED_LABEL_WIDTH + 1)
     return "\n".join(
         [ (prefix + lines[0]).rstrip() ] + [
             (hang + line).rstrip() if line.strip() else ''
