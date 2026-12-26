@@ -1772,7 +1772,16 @@ def _is_upright_latin_letter(c):
     # not in the ranges tested here, which is exactly the point: an upright run
     # of letters in math mode can only be the name of a function, because the
     # variables have been italicized.
-    return ((c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z'))
+    if (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z'):
+        return True
+    # Letters that form a single character with their accent count as well.  With
+    # '\hat{\mathrm{erf}}', only the 'e' does, and the word must not be split into
+    # 'ê' and the name of a function 'r̂f̂'.  These are the letters of the Latin-1
+    # Supplement, Latin Extended-A and Latin Extended-B blocks, without the
+    # multiplication and division signs, and the block Latin Extended Additional.
+    if c >= u'\u00C0' and c <= u'\u024F':
+        return (c != u'\N{MULTIPLICATION SIGN}' and c != u'\N{DIVISION SIGN}')
+    return (c >= u'\u1E00' and c <= u'\u1EFF')
 
 
 def _skip_combining_marks(chars, i):
@@ -1948,8 +1957,16 @@ def _ends_with_space(text):
     # Whether `text` ends with a space.  The space can carry combining marks,
     # because the bar of '\bar{x+y}' also goes over the spaces around the '+'.
     i = len(text) - 1
-    while i >= 0 and _is_combining_mark(text[i]):
-        i = i - 1
+    while i >= 0:
+        # in JavaScript, the character that ends here can consist of two
+        # elements of the string, see _split_chars()
+        j = i
+        oc = ord(text[i])
+        if oc >= 0xDC00 and oc <= 0xDFFF and i > 0:
+            j = i - 1
+        if not _is_combining_mark(text[j:i+1]):
+            break
+        i = j - 1
     return (i >= 0 and text[i] == ' ')
 
 

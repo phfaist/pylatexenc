@@ -1336,6 +1336,28 @@ class TestFancyMathEngine(unittest.TestCase):
         self.assertEqual(self.fancy(r'$\bar{\mathrm{AB}}_{CD}$'),
                          'A' + bar + 'B' + bar + '_' + mvar('CD'))
 
+    def test_accented_word_is_not_split(self):
+        # only some of the letters form a single character with their accent
+        hat = u'\N{COMBINING CIRCUMFLEX ACCENT}'
+        dot = u'\N{COMBINING DOT ABOVE}'
+        self.assertEqual(self.fancy(r'$\hat{\mathrm{erf}}(x)$'),
+                         u'êr' + hat + 'f' + hat + '(' + mvar('x') + ')')
+        self.assertEqual(self.fancy(r'$\hat{\mathrm{rank}}A$'),
+                         'r' + hat + u'ân' + hat + 'k' + hat + ' ' + mvar('A'))
+        self.assertEqual(self.fancy(r'$\hat{\mathrm{AB}}_{CD}$'),
+                         u'ÂB' + hat + '_' + mvar('CD'))
+        self.assertEqual(self.fancy(r'$\dot{\sin}x$'),
+                         u'ṡi' + dot + u'ṅ ' + mvar('x'))
+        # a single accented letter is a variable
+        self.assertEqual(self.fancy(r'$2\hat{\mathrm{e}}x$'), u'2ê' + mvar('x'))
+        # these signs are in the same range of characters as the letters
+        self.assertEqual(self.fancy(r'$a\times b\div c$'),
+                         mvar('a') + u' × ' + mvar('b') + u' ÷ ' + mvar('c'))
+
+    def test_space_with_a_mark_outside_of_the_basic_multilingual_plane(self):
+        self.assertEqual(self.fancy(u'$\\text{a \U00010A0F}b$'),
+                         u'a \U00010A0F' + mvar('b'))
+
     def test_accent_over_a_number(self):
         bar = u'\N{COMBINING OVERLINE}'
         self.assertEqual(self.fancy(r'$x\bar{3.14}_{AB}$'),
