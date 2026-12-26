@@ -69,6 +69,7 @@ from ..latex2text import (
     _split_chars
 )
 from ..latexnodes import nodes as latexnodes_nodes
+from .. import _util
 
 
 def _format_uebung(n, l2tobj):
@@ -127,6 +128,48 @@ def _format_sqrt(n, l2tobj):
         cls_right = 'openend'
     return l2tobj.make_math_piece(text=prefix + root_sign + radicand,
                                   cls=('ord', cls_right,))
+
+def _doc_field_formatter(fieldname):
+    # '\title', '\author' and '\date'.  The converted text is stored in the
+    # attribute `fieldname` of the converter object, for '\maketitle' to use.
+    #
+    # While the argument is being converted, '\maketitle' gives nothing.  In
+    # LaTeX, a title that contains '\maketitle' is an endless recursion, so
+    # nothing meaningful is lost.  If '\maketitle' did insert the fields here,
+    # then the text that we store would contain several copies of the text that
+    # was stored before.  Each further '\title{\maketitle\maketitle}' would
+    # multiply the length of the text, and a very short input could exhaust the
+    # memory.
+    def formatter(n, l2tobj):
+        with _util.PushPropOverride(l2tobj, '_converting_doc_field', True):
+            # str() because the text is pasted together much later, by
+            # '\maketitle', so what is stored has to be a string; in math mode
+            # the 'fancy' math mode renders a node list to a math piece rather
+            # than to a string
+            #
+            # the argnlist[-1:] slice: the default specs declare these macros
+            # with a leading optional argument, the "short" form of the field
+            # that beamer and the AMS classes accept (see the macro specs in
+            # pylatexenc/latexwalker/_defaultspecs.py), so the field itself is
+            # the *last* argument.  Taking the last one rather than a fixed
+            # position also keeps these formatters working with a latex context
+            # in which the macros were declared with the mandatory argument
+            # alone.
+            text = str(l2tobj.nodelist_to_text(n.nodeargd.argnlist[-1:]))
+        setattr(l2tobj, fieldname, text)
+        return ''
+
+    return formatter
+
+
+def _maketitle_formatter(n, l2tobj):
+    if l2tobj._converting_doc_field:
+        # see _doc_field_formatter()
+        return ''
+    return _format_maketitle(getattr(l2tobj, '_doc_title', r'[NO \title GIVEN]'),
+                             getattr(l2tobj, '_doc_author', r'[NO \author GIVEN]'),
+                             getattr(l2tobj, '_doc_date', _latex_today()))
+
 
 def _format_maketitle(title, author, date):
     s = title + '\n'
@@ -687,28 +730,10 @@ _latex_specs_approximations = {
 
     ] + [ MacroTextSpec(x, simplify_repl=y) for x, y in (
 
-        # the str() calls: these titles are kept aside and pasted together much
-        # later, by '\maketitle', so what is stored has to be a string; in math
-        # mode the 'fancy' math mode renders a node list to a math
-        # piece rather than to a string
-        #
-        # the argnlist[-1:] slices: the default specs declare these macros with
-        # a leading optional argument, the "short" form of the field that
-        # beamer and the AMS classes accept (see the macro specs in
-        # pylatexenc/latexwalker/_defaultspecs.py), so the field itself is the
-        # *last* argument.  Taking the last one rather than a fixed position
-        # also keeps these formatters working with a latex context in which the
-        # macros were declared with the mandatory argument alone.
-        ('title', lambda n, l2tobj: \
-         setattr(l2tobj, '_doc_title', str(l2tobj.nodelist_to_text(n.nodeargd.argnlist[-1:])))),
-        ('author', lambda n, l2tobj: \
-         setattr(l2tobj, '_doc_author', str(l2tobj.nodelist_to_text(n.nodeargd.argnlist[-1:])))),
-        ('date', lambda n, l2tobj: \
-         setattr(l2tobj, '_doc_date', str(l2tobj.nodelist_to_text(n.nodeargd.argnlist[-1:])))),
-        ('maketitle', lambda n, l2tobj: \
-         _format_maketitle(getattr(l2tobj, '_doc_title', r'[NO \title GIVEN]'),
-                           getattr(l2tobj, '_doc_author', r'[NO \author GIVEN]'),
-                           getattr(l2tobj, '_doc_date', _latex_today()))),
+        ('title', _doc_field_formatter('_doc_title')),
+        ('author', _doc_field_formatter('_doc_author')),
+        ('date', _doc_field_formatter('_doc_date')),
+        ('maketitle', _maketitle_formatter),
 
         ('url', '<%s>'),
         # NOTE: this only handles '\item' macros that appear outside of a list
@@ -2139,6 +2164,14 @@ unicode_accents_list = (
 
     )
 
+# The largest number of combining marks behind a character with which we still
+# compose the character and its marks.  Composing them involves sorting the
+# marks, and the time this takes grows with the square of their number, so that
+# tens of thousands of marks behind a single character would take very long.
+# The number 30 is the limit that the "Stream-Safe Text Format" of the Unicode
+# Standard Annex 15 sets for such a sequence; ordinary text stays far below it.
+_MAX_COMPOSED_MARKS = 30
+
 def make_accented_char(node, combining, l2tobj):
     if node.nodeargd is not None and node.nodeargd.argnlist:
         nodearg = node.nodeargd.argnlist[0]
@@ -2156,7 +2189,12 @@ def make_accented_char(node, combining, l2tobj):
             ch = u"i"
         if (ch == u"\N{LATIN SMALL LETTER DOTLESS J}"):
             ch = u"j"
-        return _compose_accented_char(str(ch)+marks+combining)
+        # `marks` is a list of characters; the length of the joined string would
+        # not be the number of characters in JavaScript (see `_split_chars()`)
+        accented_ch = str(ch) + u"".join(marks) + combining
+        if len(marks) > _MAX_COMPOSED_MARKS:
+            return accented_ch
+        return _compose_accented_char(accented_ch)
 
     # The argument can already contain combining marks, for instance those that
     # an accent nested in this one left there.  Such a mark belongs to the
@@ -2176,9 +2214,7 @@ def make_accented_char(node, combining, l2tobj):
         j = i + 1
         while j < len(chars) and _is_combining_mark(chars[j]):
             j = j + 1
-        accented.append(
-            getaccented(chars[i], u"".join(chars[i+1:j]), combining)
-        )
+        accented.append( getaccented(chars[i], chars[i+1:j], combining) )
         i = j
 
     return u"".join(accented)
