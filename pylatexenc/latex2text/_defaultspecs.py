@@ -62,6 +62,33 @@ def _format_maketitle(title, author, date):
     s += '='*max(len(title), 4+len(author), 4+len(date)) + '\n\n'
     return s
 
+def _store_doc_field(l2tobj, attribute, n):
+    r"""
+    Convert the argument of ``\title``, ``\author`` or ``\date`` to text and
+    remember it on the converter object `l2tobj` for a later ``\maketitle``.
+
+    While the argument is being converted, ``\maketitle`` gives an empty text,
+    see :py:func:`_maketitle_to_text()`.
+    """
+    previous = getattr(l2tobj, '_is_converting_doc_field', False)
+    l2tobj._is_converting_doc_field = True
+    try:
+        setattr(l2tobj, attribute, l2tobj.nodelist_to_text(n.nodeargd.argnlist[0:1]))
+    finally:
+        l2tobj._is_converting_doc_field = previous
+
+def _maketitle_to_text(l2tobj):
+    # A \maketitle inside of the argument of \title, \author or \date would be an
+    # endless recursion in LaTeX.  Here it would insert the title that was set
+    # before into the new one, such that a sequence of
+    # '\title{\maketitle\maketitle}' doubles the length of the title each time and
+    # a short input could use up all of the memory.
+    if getattr(l2tobj, '_is_converting_doc_field', False):
+        return ''
+    return _format_maketitle(getattr(l2tobj, '_doc_title', r'[NO \title GIVEN]'),
+                             getattr(l2tobj, '_doc_author', r'[NO \author GIVEN]'),
+                             getattr(l2tobj, '_doc_date', _latex_today()))
+
 def _latex_today():
     return '{dt:%B} {dt.day}, {dt.year}'.format(dt=datetime.datetime.now())
 
@@ -172,16 +199,10 @@ _latex_specs_approximations = {
 
     ] + [ MacroTextSpec(x, simplify_repl=y) for x, y in (
 
-        ('title', lambda n, l2tobj: \
-         setattr(l2tobj, '_doc_title', l2tobj.nodelist_to_text(n.nodeargd.argnlist[0:1]))),
-        ('author', lambda n, l2tobj: \
-         setattr(l2tobj, '_doc_author', l2tobj.nodelist_to_text(n.nodeargd.argnlist[0:1]))),
-        ('date', lambda n, l2tobj: \
-         setattr(l2tobj, '_doc_date', l2tobj.nodelist_to_text(n.nodeargd.argnlist[0:1]))),
-        ('maketitle', lambda n, l2tobj: \
-         _format_maketitle(getattr(l2tobj, '_doc_title', r'[NO \title GIVEN]'),
-                           getattr(l2tobj, '_doc_author', r'[NO \author GIVEN]'),
-                           getattr(l2tobj, '_doc_date', _latex_today()))),
+        ('title', lambda n, l2tobj: _store_doc_field(l2tobj, '_doc_title', n)),
+        ('author', lambda n, l2tobj: _store_doc_field(l2tobj, '_doc_author', n)),
+        ('date', lambda n, l2tobj: _store_doc_field(l2tobj, '_doc_date', n)),
+        ('maketitle', lambda n, l2tobj: _maketitle_to_text(l2tobj)),
 
         ('url', '<%s>'),
         ('item',

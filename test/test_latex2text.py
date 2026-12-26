@@ -16,7 +16,9 @@ import datetime
 import logging
 
 from pylatexenc.latexwalker import LatexWalker
-from pylatexenc.latex2text import LatexNodes2Text
+from pylatexenc.latex2text import (
+    LatexNodes2Text, MacroTextSpec, get_default_latex_context_db
+)
 
 
 class TestLatexNodes2Text(unittest.TestCase):
@@ -890,6 +892,48 @@ The Title
     %(today)s
 %(eqhrule)s
 """ % { 'today': today, 'eqhrule': eqhrule }
+        )
+
+    def test_repl_doc_title_with_maketitle_inside(self):
+
+        doc_title = "T\n    A\n    D\n=====\n\n"
+
+        for latex in (
+                r"\title{T}\author{A}\date{D}\maketitle",
+                # \maketitle in the argument is ignored
+                r"\title{\maketitle T\maketitle}\author{A\maketitle}\date{\maketitle D}\maketitle",
+                # also if another title was set before, or is set in the argument
+                r"\title{x}\author{A}\date{D}\title{\maketitle T}\maketitle",
+                r"\title{\title{x}\maketitle T}\author{A}\date{D}\maketitle",
+                r"\title{T\author{\date{D}\maketitle A}\maketitle}\maketitle",
+        ):
+            self.assertEqual(LatexNodes2Text().latex_to_text(latex), doc_title)
+
+        # the length must not be multiplied each time
+        for macroname in ('title', 'author', 'date'):
+            m = '\\' + macroname
+            for latex in (
+                    m + "{x}" + (m + r"{\maketitle\maketitle}") * 6 + r"\maketitle",
+                    (m + "{") * 6 + "x" + r"}\maketitle" * 6,
+            ):
+                self.assertTrue(len(LatexNodes2Text().latex_to_text(latex)) < 1000)
+
+    def test_repl_doc_title_after_exception(self):
+
+        def fail(node, l2tobj):
+            raise ValueError("some error")
+
+        latex_context = get_default_latex_context_db()
+        latex_context.add_context_category(
+            'test-fail', macros=[ MacroTextSpec('fail', simplify_repl=fail) ], prepend=True
+        )
+        l2t = LatexNodes2Text(latex_context=latex_context)
+        with self.assertRaises(ValueError):
+            l2t.latex_to_text(r"\title{\fail}")
+        # \maketitle has an effect again
+        self.assertEqual(
+            l2t.latex_to_text(r"\title{T}\author{A}\date{D}\maketitle"),
+            "T\n    A\n    D\n=====\n\n"
         )
 
 
