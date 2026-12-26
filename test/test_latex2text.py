@@ -29,7 +29,9 @@ logger = logging.getLogger(__name__)
 
 from pylatexenc import macrospec
 from pylatexenc.latexwalker import LatexWalker
+from pylatexenc.latexnodes import ParsedArguments
 from pylatexenc.latexnodes import parsers as latexnodes_parsers
+from pylatexenc.latexnodes.nodes import LatexMacroNode
 # `std_macro()` and `std_environment()` are only re-exported by the
 # `macrospec` package as part of its `pylatexenc 2` compatibility layer, which
 # the JavaScript build leaves out; import them from the module that defines them
@@ -894,6 +896,20 @@ class TestBasicConversion(unittest.TestCase):
 
     def test_empty_input(self):
         self.assertEqual(latex_to_text(''), '')
+
+    def test_input_macro_without_an_argument(self):
+        for macro in ('\\input', '\\include'):
+            self.assertEqual(latex_to_text('a' + macro), 'a')
+            self.assertEqual(latex_to_text('a{' + macro + '}b'), 'ab')
+            self.assertEqual(latex_to_text('$a' + macro + '$'), mvar('a'))
+            # without the braces, the file name is not recognized
+            self.assertEqual(latex_to_text('a ' + macro + ' foo b'), 'a foo b')
+
+    def test_input_macro_node_without_parsed_arguments(self):
+        for nodeargd in (None, ParsedArguments(argnlist=[]),
+                         ParsedArguments(argnlist=[None])):
+            node = LatexMacroNode(macroname='input', nodeargd=nodeargd)
+            self.assertEqual(make_l2t().nodelist_to_text([node]), '')
 
     def test_font_style_macros(self):
         self.assertEqual(
@@ -1952,6 +1968,35 @@ class TestTexInputDirectory(unittest.TestCase):
                 l2t.latex_to_text(r'a \input{included} b',
                                   latex_context=get_latexwalker_default_context_db()),
                 'a included contents\n b')
+        finally:
+            shutil.rmtree(root)
+
+    def test_input_macro_with_keep_braced_groups(self):
+        # the braces are not part of the file name
+        root, subdir = self.setup_input_tree()
+        try:
+            l2t = make_l2t(keep_braced_groups=True)
+            l2t.set_tex_input_directory(root)
+            self.assertEqual(
+                l2t.latex_to_text(r'a \input{included} b',
+                                  latex_context=get_latexwalker_default_context_db()),
+                'a included contents\n b')
+        finally:
+            shutil.rmtree(root)
+
+    def test_input_macro_without_an_argument_gives_a_warning(self):
+        root, subdir = self.setup_input_tree()
+        try:
+            l2t = make_l2t()
+            l2t.set_tex_input_directory(root)
+            for latex in (r'\input', r'\include', r'\input included'):
+                with self.assertLogs(logger='pylatexenc.latex2text',
+                                     level='WARNING') as cm:
+                    text = l2t.latex_to_text(
+                        latex, latex_context=get_latexwalker_default_context_db())
+                self.assertFalse('contents' in text)
+                self.assertEqual(len(cm.output), 1)
+                self.assertTrue('Expected exactly one argument' in cm.output[0])
         finally:
             shutil.rmtree(root)
 

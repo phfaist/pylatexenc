@@ -3014,18 +3014,30 @@ class LatexNodes2Text(object):
         # recurse into files upon '\input{}'
         #
 
-        nodeargs = n.nodeargd.argnlist if n.nodeargd is not None else []
+        nodeargs = []
+        if n.nodeargd is not None and n.nodeargd.argnlist is not None:
+            nodeargs = n.nodeargd.argnlist
 
-        if len(nodeargs) != 1:
+        # If there is no argument in braces, then the latex walker reports an
+        # empty node list.  This is the case for '\input' at the end of the text,
+        # and for '\input foo', where 'foo' becomes part of the text that follows.
+        filename_arg = nodeargs[0] if len(nodeargs) > 0 else None
+        is_missing = (
+            filename_arg is None
+            or (isinstance(filename_arg, latexnodes_nodes.LatexNodeList)
+                and len(filename_arg) == 0)
+        )
+
+        if len(nodeargs) != 1 or is_missing:
             logger.warning(u"Expected exactly one argument for '\\input' ! Got = %r",
                            nodeargs)
 
-        # str() because '\input' can, however oddly, be met in math mode, where
-        # the 'fancy' math mode renders a node list to a math piece rather
-        # than to a string
-        inputtex = self.read_input_file(
-            str(self.nodelist_to_text([nodeargs[0]])).strip()
-        )
+        if is_missing:
+            return ''
+
+        # node_arg_to_text() gives the file name without its braces, also with
+        # the option `keep_braced_groups=True`
+        inputtex = self.read_input_file(self.node_arg_to_text(n, 0).strip())
 
         if not inputtex:
             return ''
