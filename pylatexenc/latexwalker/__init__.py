@@ -1196,6 +1196,9 @@ class LatexWalker(object):
         self.tolerant_parsing = kwargs.pop('tolerant_parsing', True)
         self.strict_braces = kwargs.pop('strict_braces', False)
 
+        # see the comment at _args_failed_before()
+        self._failed_args = None
+
         if 'keep_inline_math' in kwargs:
             _util.pylatexenc_deprecated_2(
                 "The keep_inline_math=... option in LatexWalker() has no effect "
@@ -1804,16 +1807,21 @@ class LatexWalker(object):
             env_spec = macrospec.EnvironmentSpec('')
 
         # self = latex walker instance
-        try:
-            argsresult = env_spec.parse_args(w=self, pos=pos, parsing_state=parsing_state)
-        except (LatexWalkerEndOfStream, LatexWalkerParseError) as e:
-            e = self._exchandle_parse_subexpression(
-                e,
-                firsttok,
-                "arguments of environment \"\\begin{{{}}}\"".format(environmentname),
-            )
-            if e is not None: raise e
+        if self._args_failed_before(firsttok, env_spec, parsing_state):
             argsresult = (None, pos, 0, {})
+        else:
+            try:
+                argsresult = env_spec.parse_args(w=self, pos=pos,
+                                                 parsing_state=parsing_state)
+            except (LatexWalkerEndOfStream, LatexWalkerParseError) as e:
+                e = self._exchandle_parse_subexpression(
+                    e,
+                    firsttok,
+                    "arguments of environment \"\\begin{{{}}}\"".format(environmentname),
+                )
+                if e is not None: raise e
+                self._remember_args_failed(firsttok, env_spec, parsing_state)
+                argsresult = (None, pos, 0, {})
 
         if len(argsresult) == 4:
             (argd, apos, alen, adic) = argsresult
@@ -1888,7 +1896,58 @@ class LatexWalker(object):
             self._report_ignore_parse_error(e)
             return None
         return e
-   
+
+    #
+    # In tolerant parsing mode, if the arguments of a macro cannot be parsed, then
+    # the macro is considered to have no arguments and parsing continues right
+    # after the macro name.  The same text is thus parsed a second time.  With
+    # nested macros, as in '\frac{\frac{\frac{...' with missing closing braces, this
+    # happens at each level, and the time to parse a short input would double with
+    # each level.
+    #
+    # We avoid this by remembering which arguments could not be parsed.  When the
+    # parser gets to the same macro, environment, or specials for a second time,
+    # it does not try to parse the arguments again.
+    #
+    # The outcome of parsing the arguments depends on the position, on the
+    # specification of the macro, on the parsing state, and on the `strict_braces`
+    # flag.  All of these must be the same for the outcome to be the same.  (This
+    # assumes that custom argument parsers don't depend on anything else, such as
+    # on what was parsed earlier.)  What we remember is only valid during one
+    # (outermost) call to get_latex_nodes(), because the latex context could be
+    # modified afterwards.
+    #
+    # The methods below read `self._failed_args` only once, because another thread
+    # that uses the same walker object could reset it in the meantime.
+    #
+
+    def _failed_args_key(self, tok, spec, parsing_state):
+        state = []
+        for field, value in sorted(parsing_state.get_fields().items()):
+            if value is not None and not isinstance(value, (bool, _basestring)):
+                value = id(value)
+            state.append( (field, value) )
+        return (tok.pos, tok.tok, id(spec), self.strict_braces, tuple(state))
+
+    def _args_failed_before(self, tok, spec, parsing_state):
+        r"""
+        (INTERNAL.) Whether the arguments of the macro, environment, or specials that
+        starts with the token `tok` could not be parsed earlier, see
+        :py:meth:`_remember_args_failed()`.
+        """
+        failed_args = self._failed_args
+        if not failed_args or not self.tolerant_parsing:
+            return False
+        return self._failed_args_key(tok, spec, parsing_state) in failed_args
+
+    def _remember_args_failed(self, tok, spec, parsing_state):
+        failed_args = self._failed_args
+        if failed_args is not None:
+            # Store the objects whose id() is part of the key; otherwise they
+            # could be deleted, and other objects could get the same id().
+            failed_args[self._failed_args_key(tok, spec, parsing_state)] = \
+                (spec, parsing_state.get_fields())
+
 
     def get_latex_nodes(self, pos=0, stop_upon_closing_brace=None,
                         stop_upon_end_environment=None,
@@ -2267,18 +2326,22 @@ class LatexWalker(object):
                 if mspec is None:
                     mspec = macrospec.MacroSpec('')
 
-                try:
-                    margsresult = \
-                        mspec.parse_args(w=self, pos=tok.pos + tok.len,
-                                         parsing_state=p.parsing_state)
-                except (LatexWalkerEndOfStream, LatexWalkerParseError) as e:
-                    e = self._exchandle_parse_subexpression(
-                        e,
-                        tok,
-                        "arguments of macro \"{}\"".format(macroname)
-                    )
-                    if e is not None: raise e
+                if self._args_failed_before(tok, mspec, p.parsing_state):
                     margsresult = (None, tok.pos + tok.len, 0, {})
+                else:
+                    try:
+                        margsresult = \
+                            mspec.parse_args(w=self, pos=tok.pos + tok.len,
+                                             parsing_state=p.parsing_state)
+                    except (LatexWalkerEndOfStream, LatexWalkerParseError) as e:
+                        e = self._exchandle_parse_subexpression(
+                            e,
+                            tok,
+                            "arguments of macro \"{}\"".format(macroname)
+                        )
+                        if e is not None: raise e
+                        self._remember_args_failed(tok, mspec, p.parsing_state)
+                        margsresult = (None, tok.pos + tok.len, 0, {})
 
                 if len(margsresult) == 4:
                     (nodeargd, mapos, malen, mdic) = margsresult
@@ -2320,16 +2383,21 @@ class LatexWalker(object):
                 p.pos = tok.pos + tok.len
                 nodeargd = None
 
-                try:
-                    res = sspec.parse_args(w=self, pos=p.pos, parsing_state=p.parsing_state)
-                except (LatexWalkerEndOfStream, LatexWalkerParseError) as e:
-                    e = self._exchandle_parse_subexpression(
-                        e,
-                        tok,
-                        "arguments of specials \"{}\"".format(sspec.specials_chars)
-                    )
-                    if e is not None: raise e
+                if self._args_failed_before(tok, sspec, p.parsing_state):
                     res = (None, p.pos, 0, {})
+                else:
+                    try:
+                        res = sspec.parse_args(w=self, pos=p.pos,
+                                               parsing_state=p.parsing_state)
+                    except (LatexWalkerEndOfStream, LatexWalkerParseError) as e:
+                        e = self._exchandle_parse_subexpression(
+                            e,
+                            tok,
+                            "arguments of specials \"{}\"".format(sspec.specials_chars)
+                        )
+                        if e is not None: raise e
+                        self._remember_args_failed(tok, sspec, p.parsing_state)
+                        res = (None, p.pos, 0, {})
 
                 if res is not None:
                     # specials expects arguments, read them
@@ -2370,57 +2438,68 @@ class LatexWalker(object):
 
 
 
-        while True:
-            try:
-                # might return boolean or Exception object
-                r_endnow = do_read(nodelist, p)
-            except LatexWalkerEndOfStream as e:
-                if stop_upon_closing_brace or stop_upon_end_environment \
-                   or stop_upon_closing_mathmode:
-                    # unexpected eof
-                    if stop_upon_closing_brace:
-                        expecting = "'"+stop_upon_closing_brace+"'"
-                    elif stop_upon_end_environment:
-                        expecting = r"\end{"+stop_upon_end_environment+"}"
-                    elif stop_upon_closing_mathmode:
-                        expecting = "'"+stop_upon_closing_mathmode+"'"
-                    e = LatexWalkerParseError(
-                        s=self.s,
-                        pos=p.pos,
-                        msg="Unexpected end of stream, was expecting {}"
-                            .format(expecting),
-                        **self.pos_to_lineno_colno(len(self.s), as_dict=True)
-                    )
+        # see the comment at _args_failed_before()
+        is_outermost_call = (self._failed_args is None)
+        if is_outermost_call:
+            self._failed_args = {}
+
+        try:
+
+            while True:
+                try:
+                    # might return boolean or Exception object
+                    r_endnow = do_read(nodelist, p)
+                except LatexWalkerEndOfStream as e:
+                    if stop_upon_closing_brace or stop_upon_end_environment \
+                       or stop_upon_closing_mathmode:
+                        # unexpected eof
+                        if stop_upon_closing_brace:
+                            expecting = "'"+stop_upon_closing_brace+"'"
+                        elif stop_upon_end_environment:
+                            expecting = r"\end{"+stop_upon_end_environment+"}"
+                        elif stop_upon_closing_mathmode:
+                            expecting = "'"+stop_upon_closing_mathmode+"'"
+                        e = LatexWalkerParseError(
+                            s=self.s,
+                            pos=p.pos,
+                            msg="Unexpected end of stream, was expecting {}"
+                                .format(expecting),
+                            **self.pos_to_lineno_colno(len(self.s), as_dict=True)
+                        )
+                        if self.tolerant_parsing:
+                            self._report_ignore_parse_error(e)
+                            r_endnow = True
+                        else:
+                            raise e
+                    else:
+                        r_endnow = e
+                except LatexWalkerParseError as e:
                     if self.tolerant_parsing:
                         self._report_ignore_parse_error(e)
-                        r_endnow = True
+                        r_endnow = False
                     else:
-                        raise e
-                else:
-                    r_endnow = e
-            except LatexWalkerParseError as e:
-                if self.tolerant_parsing:
-                    self._report_ignore_parse_error(e)
-                    r_endnow = False
-                else:
-                    raise
+                        raise
 
-            if r_endnow:
+                if r_endnow:
 
-                # add last chars and last space
-                if isinstance(r_endnow, LatexWalkerEndOfStream):
-                    p.push_lastchars(pos=p.pos,
-                                     chars=r_endnow.final_space)
-                    p.pos += len(r_endnow.final_space)
+                    # add last chars and last space
+                    if isinstance(r_endnow, LatexWalkerEndOfStream):
+                        p.push_lastchars(pos=p.pos,
+                                         chars=r_endnow.final_space)
+                        p.pos += len(r_endnow.final_space)
 
-                if p.lastchars:
-                    charspos, chars = p.flush_lastchars()
-                    strnode = self.make_node(LatexCharsNode,
-                                             parsing_state=p.parsing_state,
-                                             chars=chars,
-                                             pos=charspos, len=len(chars))
-                    nodelist.append(strnode)
-                return (nodelist, origpos, p.pos - origpos)
+                    if p.lastchars:
+                        charspos, chars = p.flush_lastchars()
+                        strnode = self.make_node(LatexCharsNode,
+                                                 parsing_state=p.parsing_state,
+                                                 chars=chars,
+                                                 pos=charspos, len=len(chars))
+                        nodelist.append(strnode)
+                    return (nodelist, origpos, p.pos - origpos)
+
+        finally:
+            if is_outermost_call:
+                self._failed_args = None
 
         # code never reaches here
 

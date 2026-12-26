@@ -1255,6 +1255,107 @@ Use macros: """,
             lw.get_latex_nodes(parsing_state=parsing_state)
 
 
+    def test_unclosed_args_number_of_tokens(self):
+        # If the arguments of a macro cannot be parsed, then the text is parsed
+        # again without them.  Check that this doesn't double the work at each
+        # level if this happens for nested macros.
+
+        class CountingLatexWalker(LatexWalker):
+            num_get_token = 0
+            def get_token(self, *args, **kwargs):
+                self.num_get_token += 1
+                return super(CountingLatexWalker, self).get_token(*args, **kwargs)
+
+        latex_context = get_default_latex_context_db()
+        latex_context.add_context_category('custom-category', prepend=True, specials=[
+            macrospec.SpecialsSpec('!!', args_parser=macrospec.MacroStandardArgsParser('{{'))
+        ])
+
+        for s in (r'\frac{', r'\section[', r'\newcommand{\a}[', r'\sqrt[', r'\begin{array}[',
+                  '!!{', r'\frac{\section[', r'\begin{array}[\frac{!!{'):
+            lw = CountingLatexWalker(s * 12, latex_context=latex_context)
+            lw.get_latex_nodes()
+            self.assertTrue(lw.num_get_token < 5000)
+
+    def test_unclosed_args_nodes(self):
+
+        lw = LatexWalker(r'\frac{\frac{\frac{a}{b}}')
+        parsing_state = lw.make_parsing_state()
+
+        def group(pos, len, nodelist):
+            return LatexGroupNode(parsing_state=parsing_state,
+                                  delimiters=('{', '}'), nodelist=nodelist,
+                                  pos=pos, len=len)
+
+        a = group(17, 3, [
+            LatexCharsNode(parsing_state=parsing_state, chars='a', pos=18, len=1)
+        ])
+        b = group(20, 3, [
+            LatexCharsNode(parsing_state=parsing_state, chars='b', pos=21, len=1)
+        ])
+        frac_ab = LatexMacroNode(
+            parsing_state=parsing_state, macroname='frac',
+            nodeargd=macrospec.ParsedMacroArgs(argspec='{{', argnlist=[a, b]),
+            nodeargs=[a, b], pos=12, len=11
+        )
+        def frac_no_args(pos):
+            return LatexMacroNode(parsing_state=parsing_state, macroname='frac',
+                                  nodeargd=None, nodeargs=[], pos=pos, len=5)
+
+        self.assertEqual(
+            lw.get_latex_nodes(parsing_state=parsing_state),
+            ([
+                frac_no_args(0),
+                group(5, 19, [
+                    frac_no_args(6),
+                    group(11, 13, [ frac_ab ]),
+                ])
+            ], 0, 24)
+        )
+
+    def test_unclosed_args_depend_on_parsing_state(self):
+        latex_context = get_default_latex_context_db()
+        latex_context.add_context_category('custom-category', prepend=True, macros=[
+            macrospec.MacroSpec('threeargs', '{{{')
+        ])
+        # When trying to parse the arguments of \threeargs, the first '$' is an
+        # argument, '$$' is a single token and is the only argument of \frac.
+        # After this failed, the first '$' starts math mode, in which '$$' are two
+        # tokens and hence the two arguments of \frac.
+        lw = LatexWalker(r'\threeargs${\frac$$', latex_context=latex_context)
+        nodelist, pos, len_ = lw.get_latex_nodes()
+        self.assertEqual([ n.nodeType() for n in nodelist ], [LatexMacroNode, LatexMathNode])
+        self.assertTrue(nodelist[0].nodeargd is None)
+        frac = nodelist[1].nodelist[0].nodelist[0]
+        self.assertEqual([ (n.chars, n.pos) for n in frac.nodeargd.argnlist ],
+                         [ ('$', 17), ('$', 18) ])
+
+    def test_unclosed_args_latex_context_changed_between_calls(self):
+        latex_context = get_default_latex_context_db()
+        latex_context.add_context_category('custom-1', prepend=True, macros=[
+            macrospec.MacroSpec('foo', macrospec.VerbatimArgsParser('verb-macro'))
+        ])
+        # here \foo behaves like \verb and '}b}' is its argument
+        lw = LatexWalker(r'\frac{\foo}b}', latex_context=latex_context)
+        nodelist, pos, len_ = lw.get_latex_nodes()
+        self.assertTrue(nodelist[0].nodeargd is None)
+        # now \foo doesn't take any argument, \frac has its two arguments
+        latex_context.add_context_category('custom-2', prepend=True, macros=[
+            macrospec.MacroSpec('foo', '')
+        ])
+        nodelist, pos, len_ = lw.get_latex_nodes()
+        self.assertEqual([ n.pos for n in nodelist[0].nodeargd.argnlist ], [ 5, 11 ])
+
+    def test_unclosed_args_not_tolerant(self):
+        lw = LatexWalker(r'\frac{\frac{a', tolerant_parsing=False)
+        for i in range(2): # the same error each time
+            with self.assertRaises(LatexWalkerParseError) as cm:
+                lw.get_latex_nodes()
+            self.assertEqual(cm.exception.msg, "Unexpected end of stream, was expecting '}'")
+            self.assertEqual(cm.exception.pos, 13)
+            self.assertEqual([ c[1] for c in cm.exception.open_contexts ], [ 6, 0 ])
+
+
 #     ### What should be the correct behavior when macro args
 #     ### are missing in tolerant parsing mode??
 #     def test_error_dangling_missing_args_0b(self):
