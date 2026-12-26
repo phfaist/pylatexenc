@@ -68,6 +68,7 @@ from ..latex2text import (
     fmt_math_expression_in_delimiters,
     _split_chars
 )
+from ..latexnodes import nodes as latexnodes_nodes
 
 
 def _format_uebung(n, l2tobj):
@@ -221,6 +222,19 @@ _textxx_fontstyles = {
 }
 
 
+def _textxx_content_to_text(node, l2tobj):
+    # What '\text{}', '\mbox{}' and friends typeset in text mode.  This is their
+    # last argument: '\raisebox{1pt}{up}' and the other box macros take layout
+    # arguments in front of it (the lift, the angle, the width, the box
+    # register, ...), which have no place in the text output.  For an
+    # environment such as '{minipage}', it is the body.
+    if node.isNodeType(latexnodes_nodes.LatexEnvironmentNode):
+        return str(l2tobj.nodelist_to_text(node.nodelist))
+    if node.nodeargd is None or not node.nodeargd.argnlist:
+        return ''
+    return l2tobj.node_arg_to_text(node, len(node.nodeargd.argnlist) - 1)
+
+
 def _textxx_formatter(macroname):
     # '\text{}', '\textbf{}' and friends.  Outside of math mode there is nothing
     # to join, so we hand back an ordinary string; inside a formula we hand back
@@ -239,7 +253,7 @@ def _textxx_formatter(macroname):
             state_changes['text_fontstyle'] = style
 
         with l2tobj.push_state(**state_changes):
-            arg_text = l2tobj.node_arg_to_text(node, 0)
+            arg_text = _textxx_content_to_text(node, l2tobj)
 
         if not in_math_mode or not _is_fancy_math(l2tobj):
             return arg_text
@@ -248,28 +262,49 @@ def _textxx_formatter(macroname):
     return formatter
 
 
-def _verb_formatter(node, l2tobj):
-    # '\verb|...|' typesets its argument exactly as written; the verbatim
-    # content is already parsed into the argument group by the latex walker,
-    # so rendering the argument gives the text without interpreting it.
-    return l2tobj.node_arg_to_text(node, 0)
+def _picture_box_formatter(macroname):
+    # '\makebox', '\framebox', and '\savebox' also have a form that is meant for
+    # the '{picture}' environment, '\makebox(0,0)[l]{x}'.  The latex walker does
+    # not know about it, and takes the opening parenthesis for the content of the
+    # box.  The parenthesis is handed back as an ordinary character, such that
+    # the joiner does not separate it from the rest of '(0,0)' in a formula.
+    box_formatter = _textxx_formatter(macroname)
 
-
-def _box_content_formatter():
-    # '\raisebox{1pt}{up}' and friends are layout commands: the lift, the
-    # angle, the width, the box register and any other dimension arguments
-    # have no place in the text output, only the content argument does.  The
-    # content is the last argument in the parsing order of every one of these
-    # macros, independently of how many optional arguments appear in between.
     def formatter(node, l2tobj):
-        argnlist = []
         if node.nodeargd is not None and node.nodeargd.argnlist:
             argnlist = node.nodeargd.argnlist
-        if not argnlist:
-            return ''
-        return l2tobj.node_arg_to_text(node, len(argnlist) - 1)
+            content = argnlist[len(argnlist) - 1]
+            if content is not None \
+               and content.isNodeType(latexnodes_nodes.LatexCharsNode) \
+               and content.chars == '(':
+                return content.chars
+        return box_formatter(node, l2tobj)
 
     return formatter
+
+
+def _verb_formatter(node, l2tobj):
+    # '\verb|...|' typesets its content exactly as written, and in text mode also
+    # inside of a formula.  The latex walker provides the content as a string.
+    # It is not converted like ordinary characters are, because this would
+    # reflow it (the `fill_text=` option), and drop it if it is only whitespace.
+    # The font style of the surrounding text still applies to it, as it does to
+    # the contents of a '{verbatim}' environment.
+    verbatim_text = None
+    if node.nodeargd is not None:
+        verbatim_text = getattr(node.nodeargd, 'verbatim_text', None)
+    if verbatim_text is None:
+        # no content, or a custom definition of '\verb' in the latex walker
+        return l2tobj.node_arg_to_text(node, 0)
+
+    in_math_mode = l2tobj.state.in_math_mode
+
+    with l2tobj.push_state(in_math_mode=False):
+        text = l2tobj._apply_fontstyle(verbatim_text)
+
+    if not in_math_mode or not _is_fancy_math(l2tobj):
+        return text
+    return l2tobj.make_math_piece(text=text, cls='text')
 
 
 # '\emph{}' switches the italic shape on where it is off and off where it is on,
@@ -580,6 +615,8 @@ _latex_specs_approximations = {
         EnvironmentTextSpec('subequations', discard=False),
         EnvironmentTextSpec('figure', discard=False),
         EnvironmentTextSpec('table', discard=False),
+        # typesets its body in text mode, like the macro '\parbox'
+        EnvironmentTextSpec('minipage', simplify_repl=_textxx_formatter('minipage')),
 
         EnvironmentTextSpec('array', simplify_repl=fmt_matrix_environment_node),
         EnvironmentTextSpec('pmatrix', simplify_repl=fmt_matrix_environment_node),
@@ -636,13 +673,17 @@ _latex_specs_approximations = {
         MacroTextSpec('phantom', discard=True),
         MacroTextSpec('hphantom', discard=True),
         MacroTextSpec('vphantom', discard=True),
-        # '\raisebox{}', '\rotatebox{}', '\parbox{}' and '\savebox{}' are
-        # layout commands: their dimension and box-register arguments have no
-        # place in the text output, only the content argument does.
-        MacroTextSpec('raisebox', simplify_repl=_box_content_formatter()),
-        MacroTextSpec('rotatebox', simplify_repl=_box_content_formatter()),
-        MacroTextSpec('parbox', simplify_repl=_box_content_formatter()),
-        MacroTextSpec('savebox', simplify_repl=_box_content_formatter()),
+        # The box macros typeset their content in text mode, as '\mbox{}' does.
+        # Their other arguments (dimensions, box register) are for the layout
+        # only and have no place in the text output.
+        MacroTextSpec('raisebox', simplify_repl=_textxx_formatter('raisebox')),
+        MacroTextSpec('rotatebox', simplify_repl=_textxx_formatter('rotatebox')),
+        MacroTextSpec('scalebox', simplify_repl=_textxx_formatter('scalebox')),
+        MacroTextSpec('resizebox', simplify_repl=_textxx_formatter('resizebox')),
+        MacroTextSpec('makebox', simplify_repl=_picture_box_formatter('makebox')),
+        MacroTextSpec('framebox', simplify_repl=_picture_box_formatter('framebox')),
+        MacroTextSpec('parbox', simplify_repl=_textxx_formatter('parbox')),
+        MacroTextSpec('savebox', simplify_repl=_picture_box_formatter('savebox')),
 
     ] + [ MacroTextSpec(x, simplify_repl=y) for x, y in (
 

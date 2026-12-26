@@ -2205,6 +2205,79 @@ Use macros: \a{} and \b{xxx}{yyy}.
             self.assertEqual(argnlist[1].nodelist[0].chars, 'The Full Form')
 
 
+    def test_box_macros_arguments(self):
+        # see issue #147.  For each macro: a call with all of the arguments, the
+        # list of these arguments, and the call and the argument list without
+        # the optional arguments.
+
+        for latextext, args, latextext2, args2 in (
+                (r'\raisebox{1pt}[2pt][3pt]{A}', ['{1pt}', '[2pt]', '[3pt]', '{A}'],
+                 r'\raisebox{1pt}{A}', ['{1pt}', None, None, '{A}']),
+                (r'\rotatebox[origin=c]{90}{A}', ['[origin=c]', '{90}', '{A}'],
+                 r'\rotatebox{90}{A}', [None, '{90}', '{A}']),
+                (r'\scalebox{2}[3]{A}', ['{2}', '[3]', '{A}'],
+                 r'\scalebox{2}{A}', ['{2}', None, '{A}']),
+                (r'\resizebox*{1cm}{!}{A}', ['*', '{1cm}', '{!}', '{A}'],
+                 r'\resizebox{1cm}{!}{A}', [None, '{1cm}', '{!}', '{A}']),
+                (r'\makebox[1cm][l]{A}', ['[1cm]', '[l]', '{A}'],
+                 r'\makebox{A}', [None, None, '{A}']),
+                (r'\framebox[1cm][l]{A}', ['[1cm]', '[l]', '{A}'],
+                 r'\framebox{A}', [None, None, '{A}']),
+                (r'\parbox[t][2cm][s]{1cm}{A}',
+                 ['[t]', '[2cm]', '[s]', '{1cm}', '{A}'],
+                 r'\parbox{1cm}{A}', [None, None, None, '{1cm}', '{A}']),
+                (r'\savebox{\B}[1cm][l]{A}', [r'{\B}', '[1cm]', '[l]', '{A}'],
+                 r'\savebox{\B}{A}', [r'{\B}', None, None, '{A}']),
+        ):
+            for s, expected_args in ((latextext, args), (latextext2, args2)):
+                # in a formula, too, the content is in text mode
+                for in_math_mode in (False, True):
+                    delim = '$' if in_math_mode else ''
+                    lw = LatexWalker(delim + s + delim, tolerant_parsing=False)
+                    (nodelist, npos, nlen) = lw.get_latex_nodes()
+                    self.assertEqual(len(nodelist), 1)
+                    node = nodelist[0].nodelist[0] if in_math_mode else nodelist[0]
+                    self.assertEqual(node.latex_verbatim(), s)
+                    self.assertEqual(node.parsing_state.in_math_mode, in_math_mode)
+                    argnlist = node.nodeargd.argnlist
+                    self.assertEqual(
+                        [ (n.latex_verbatim() if n is not None else None)
+                          for n in argnlist ],
+                        expected_args
+                    )
+                    content = argnlist[-1].nodelist[0]
+                    self.assertEqual(content.chars, 'A')
+                    self.assertFalse(content.parsing_state.in_math_mode)
+
+
+    def test_minipage_environment_arguments(self):
+        # see issue #147
+
+        for argstext, expected_args in (
+                ('{1cm}', [None, None, None, '{1cm}']),
+                ('[t]{1cm}', ['[t]', None, None, '{1cm}']),
+                ('[t][2cm][s]{1cm}', ['[t]', '[2cm]', '[s]', '{1cm}']),
+        ):
+            for in_math_mode in (False, True):
+                delim = '$' if in_math_mode else ''
+                s = r'\begin{minipage}' + argstext + r'A\end{minipage}'
+                lw = LatexWalker(delim + s + delim, tolerant_parsing=False)
+                (nodelist, npos, nlen) = lw.get_latex_nodes()
+                self.assertEqual(len(nodelist), 1)
+                node = nodelist[0].nodelist[0] if in_math_mode else nodelist[0]
+                self.assertEqual(node.environmentname, 'minipage')
+                self.assertEqual(node.parsing_state.in_math_mode, in_math_mode)
+                self.assertEqual(
+                    [ (n.latex_verbatim() if n is not None else None)
+                      for n in node.nodeargd.argnlist ],
+                    expected_args
+                )
+                # the body is in text mode, also in a formula
+                self.assertEqual(len(node.nodelist), 1)
+                self.assertEqual(node.nodelist[0].chars, 'A')
+                self.assertFalse(node.nodelist[0].parsing_state.in_math_mode)
+
+
     def test_href_url_argument_is_verbatim(self):
         # the target of \href is read verbatim, because a URL may well contain
         # characters that are special to LaTeX.  A percent sign in particular

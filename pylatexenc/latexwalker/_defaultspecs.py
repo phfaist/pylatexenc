@@ -334,13 +334,32 @@ specs = [
             std_macro('hphantom', True, 1),
             std_macro('vphantom', True, 1),
 
-            # box/layout commands: '\raisebox{lift}[height][depth]{content}',
-            # '\rotatebox[options]{angle}{content}',
-            # '\parbox[pos]{width}{content}' and '\savebox{cmd}[width][height]{content}'
-            std_macro('raisebox', "{[[{"),
-            std_macro('rotatebox', "[{{"),
-            std_macro('parbox', "[{{"),
-            std_macro('savebox', "{[[{"),
+            # box/layout commands; they all typeset their content in text mode.
+
+            # \raisebox{lift}[height][depth]{content}
+            MacroSpec('raisebox', arguments_spec_list=[
+                '{', '[', '[', _arg_textmode('{') ]),
+            # \rotatebox[options]{angle}{content}
+            MacroSpec('rotatebox', arguments_spec_list=[
+                '[', '{', _arg_textmode('{') ]),
+            # \scalebox{h-scale}[v-scale]{content}
+            MacroSpec('scalebox', arguments_spec_list=[
+                '{', '[', _arg_textmode('{') ]),
+            # \resizebox*{width}{height}{content}
+            MacroSpec('resizebox', arguments_spec_list=[
+                '*', '{', '{', _arg_textmode('{') ]),
+            # \makebox[width][pos]{content}
+            MacroSpec('makebox', arguments_spec_list=[
+                '[', '[', _arg_textmode('{') ]),
+            # \framebox[width][pos]{content}
+            MacroSpec('framebox', arguments_spec_list=[
+                '[', '[', _arg_textmode('{') ]),
+            # \parbox[pos][height][inner-pos]{width}{content}
+            MacroSpec('parbox', arguments_spec_list=[
+                '[', '[', '[', '{', _arg_textmode('{') ]),
+            # \savebox{cmd}[width][pos]{content}
+            MacroSpec('savebox', arguments_spec_list=[
+                '{', '[', '[', _arg_textmode('{') ]),
 
             std_macro("'", False, 1),
             std_macro("`", False, 1),
@@ -442,6 +461,11 @@ specs = [
             std_environment('table*', '['),
 
             std_environment('abstract', None),
+
+            # \begin{minipage}[pos][height][inner-pos]{width}, whose body is
+            # typeset in text mode like the content of a \parbox
+            EnvironmentSpec('minipage', '[[[{',
+                            body_parsing_state_delta=ParsingStateDeltaLeaveMathMode()),
             
             std_environment('tabular', '{'),
             std_environment('tabular*', '{{'),

@@ -890,10 +890,6 @@ class TestColorAndSpacingMacros(unittest.TestCase):
         self.assertEqual(convert(r'a&b'), 'a   b')
 
 
-# ------------------------------------------------------------------------------
-# Escaped characters, ligatures, quotation marks and dashes
-# ------------------------------------------------------------------------------
-
 class TestVerbatimMacros(unittest.TestCase):
     r"""
     '\verb|...|' typesets its argument exactly as written, without
@@ -909,6 +905,46 @@ class TestVerbatimMacros(unittest.TestCase):
 
     def test_verb_macro_with_other_delimiters(self):
         self.assertEqual(convert(r'\verb!a_b!'), 'a_b')
+
+    def test_verb_macro_without_content(self):
+        self.assertEqual(convert(r'a\verb||b'), 'ab')
+
+    def test_verb_macro_keeps_its_spaces(self):
+        self.assertEqual(convert(r'a\verb| |b'), 'a b')
+        self.assertEqual(convert(r'\verb|a  b|'), 'a  b')
+        self.assertEqual(convert(r'x\verb|  a |y'), 'x  a y')
+        # also with the option that drops the whitespace between two macros
+        self.assertEqual(
+            convert(r'a\verb| |b',
+                    strict_latex_spaces={'between-latex-constructs': False}),
+            'a b')
+
+    def test_verb_macro_in_a_formula(self):
+        # the content is typeset in text mode: the letters are not italicized,
+        # the spaces are kept, and the '-' is not a binary operator
+        self.assertEqual(convert(r'$x=\verb|a_b|$'), '\U0001D465 = a_b')
+        self.assertEqual(convert(r'$x=\verb|a  b-c|$'), '\U0001D465 = a  b-c')
+        self.assertEqual(convert(r'$x\verb| |y$'), '\U0001D465 \U0001D466')
+        self.assertEqual(convert(r'$x\text{ is \verb|a_b|}$'), '\U0001D465 is a_b')
+
+    def test_verb_macro_in_a_formula_in_the_other_math_modes(self):
+        self.assertEqual(convert(r'$x=\verb|a  b|$', math_mode='text'),
+                         '\U0001D465=a  b')
+        self.assertEqual(convert(r'$x=\verb|a  b|$', math_mode='with-delimiters'),
+                         '$\U0001D465=a  b$')
+
+    def test_verb_macro_is_not_reflowed(self):
+        self.assertEqual(
+            convert(r'some words \verb|a  b   c  d  e  f  g| and more words',
+                    fill_text=16),
+            'some words a  b   c  d  e  f  g \nand more words')
+
+    def test_verb_macro_uses_the_surrounding_text_font_style(self):
+        # as the '{verbatim}' environment does
+        self.assertEqual(convert(r'\textbf{\verb|a_b|}'), '\U0001D41A_\U0001D41B')
+        self.assertEqual(
+            convert(r'\textbf{\begin{verbatim}a_b\end{verbatim}}'),
+            '\U0001D41A_\U0001D41B')
 
 
 class TestBoxAndPhantomMacros(unittest.TestCase):
@@ -928,6 +964,89 @@ class TestBoxAndPhantomMacros(unittest.TestCase):
         self.assertEqual(convert(r'a\savebox{mybox}[2cm][3cm]{content}b'),
                          'acontentb')
 
+    def test_parbox_with_all_its_optional_arguments(self):
+        self.assertEqual(convert(r'a\parbox[t][2cm]{1cm}{content}b'), 'acontentb')
+        self.assertEqual(convert(r'a\parbox[t][2cm][s]{1cm}{content}b'),
+                         'acontentb')
+
+    def test_scalebox(self):
+        self.assertEqual(convert(r'a\scalebox{2}{content}b'), 'acontentb')
+        self.assertEqual(convert(r'a\scalebox{2}[3]{content}b'), 'acontentb')
+
+    def test_resizebox(self):
+        self.assertEqual(convert(r'a\resizebox{1cm}{!}{content}b'), 'acontentb')
+        self.assertEqual(convert(r'a\resizebox*{1cm}{!}{content}b'), 'acontentb')
+
+    def test_makebox_and_framebox(self):
+        self.assertEqual(convert(r'a\makebox{content}b'), 'acontentb')
+        self.assertEqual(convert(r'a\makebox[1cm]{content}b'), 'acontentb')
+        self.assertEqual(convert(r'a\makebox[1cm][l]{content}b'), 'acontentb')
+        self.assertEqual(convert(r'a\framebox{content}b'), 'acontentb')
+        self.assertEqual(convert(r'a\framebox[1cm]{content}b'), 'acontentb')
+        self.assertEqual(convert(r'a\framebox[1cm][l]{content}b'), 'acontentb')
+
+    def test_minipage(self):
+        self.assertEqual(
+            convert(r'a\begin{minipage}{1cm}content\end{minipage}b'), 'acontentb')
+        self.assertEqual(
+            convert(r'a\begin{minipage}[t]{1cm}content\end{minipage}b'),
+            'acontentb')
+        self.assertEqual(
+            convert(r'a\begin{minipage}[t][2cm]{1cm}content\end{minipage}b'),
+            'acontentb')
+        self.assertEqual(
+            convert(r'a\begin{minipage}[t][2cm][s]{1cm}content\end{minipage}b'),
+            'acontentb')
+
+    def test_box_macros_in_a_formula(self):
+        # the content is typeset in text mode, exactly as for '\mbox'
+        for box in (
+                r'\mbox{',
+                r'\raisebox{1pt}{', r'\raisebox{1pt}[2pt][3pt]{',
+                r'\rotatebox{90}{', r'\rotatebox[origin=c]{90}{',
+                r'\scalebox{2}{', r'\scalebox{2}[3]{',
+                r'\resizebox{1cm}{!}{', r'\resizebox*{1cm}{!}{',
+                r'\makebox{', r'\makebox[1cm]{', r'\makebox[1cm][l]{',
+                r'\framebox{', r'\framebox[1cm]{', r'\framebox[1cm][l]{',
+                r'\parbox{1cm}{', r'\parbox[t][2cm][s]{1cm}{',
+                r'\savebox{\mybox}{', r'\savebox{\mybox}[1cm][l]{',
+        ):
+            latex = '$x' + box + 'if $y$ or_so}z$'
+            self.assertEqual(convert(latex),
+                             '\U0001D465 if \U0001D466 or_so \U0001D467')
+            self.assertEqual(convert(latex, math_mode='text'),
+                             '\U0001D465if \U0001D466 or_so\U0001D467')
+
+    def test_minipage_in_a_formula(self):
+        for args in ('{1cm}', '[t]{1cm}', '[t][2cm][s]{1cm}'):
+            latex = (r'$x\begin{minipage}' + args + 'if $y$ or_so'
+                     + r'\end{minipage}z$')
+            self.assertEqual(convert(latex),
+                             '\U0001D465 if \U0001D466 or_so \U0001D467')
+            self.assertEqual(convert(latex, math_mode='text'),
+                             '\U0001D465if \U0001D466 or_so\U0001D467')
+
+    def test_box_macros_use_the_surrounding_text_font_style(self):
+        self.assertEqual(convert(r'\textbf{\makebox[1cm]{ab}}'),
+                         '\U0001D41A\U0001D41B')
+        self.assertEqual(
+            convert(r'\textbf{\begin{minipage}{1cm}ab\end{minipage}}'),
+            '\U0001D41A\U0001D41B')
+
+    def test_box_macros_in_picture_mode(self):
+        # the dimensions in parentheses are not recognized as such; they
+        # should at least stay in one piece
+        self.assertEqual(convert(r'a\makebox(0,0){x}'), 'a(0,0)x')
+        self.assertEqual(convert(r'a\makebox(0,0)[l]{x}'), 'a(0,0)[l]x')
+        self.assertEqual(convert(r'a\framebox(0,0){x}'), 'a(0,0)x')
+        self.assertEqual(convert(r'a\savebox{\mybox}(0,0){x}'), 'a(0,0)x')
+        self.assertEqual(convert(r'$a+\makebox(0,0){x}$'),
+                         '\U0001D44E + (0, 0)\U0001D465')
+        self.assertEqual(convert(r'$a+\framebox(0,0){x}$'),
+                         '\U0001D44E + (0, 0)\U0001D465')
+        self.assertEqual(convert(r'$a+\savebox{\mybox}(0,0){x}$'),
+                         '\U0001D44E + (0, 0)\U0001D465')
+
     def test_content_only_boxes_are_unchanged(self):
         self.assertEqual(convert(r'\fbox{fenced} \mbox{mboxed}'),
                          'fenced mboxed')
@@ -937,6 +1056,19 @@ class TestBoxAndPhantomMacros(unittest.TestCase):
         self.assertEqual(convert(r'a\hphantom{bc}d'), 'ad')
         self.assertEqual(convert(r'a\vphantom{bc}d'), 'ad')
 
+    def test_phantom_content_is_invisible_in_a_formula(self):
+        for phantom in (r'\phantom{b+c}', r'\hphantom{b+c}', r'\vphantom{b+c}'):
+            latex = '$a' + phantom + 'd$'
+            self.assertEqual(convert(latex), '\U0001D44E\U0001D451')
+            self.assertEqual(convert(latex, math_mode='text'),
+                             '\U0001D44E\U0001D451')
+            self.assertEqual(convert(latex, math_mode='with-delimiters'),
+                             '$\U0001D44E\U0001D451$')
+
+
+# ------------------------------------------------------------------------------
+# Escaped characters, ligatures, quotation marks and dashes
+# ------------------------------------------------------------------------------
 
 class TestEscapedCharacters(unittest.TestCase):
     r"""
