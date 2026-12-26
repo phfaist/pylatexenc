@@ -74,6 +74,21 @@ def _apply_percent_substitution(simplify_repl, x):
     return simplify_repl % x
 ### ENDPATCH_LATEX2TEXT_PERCENT_SUBSTITUTION
 
+### BEGINPATCH_LATEX2TEXT_IS_COMBINING_MARK
+import unicodedata
+
+def _is_combining_mark(ch):
+    # Whether the character `ch` is a combining mark, such as an accent, that
+    # attaches to the character in front of it.  These are the characters whose
+    # unicode general category is one of 'Mn', 'Mc' and 'Me'.
+    #
+    # Only the first element of `ch` is looked at because `_split_chars()` can
+    # hand out two of them together if the string contains a stray surrogate,
+    # while `unicodedata.category()` insists on a single one.  In the same way,
+    # `ch` can be a longer string, whose first character is tested then.
+    return unicodedata.category(ch[0]).startswith('M')
+### ENDPATCH_LATEX2TEXT_IS_COMBINING_MARK
+
 
 
 
@@ -1579,10 +1594,9 @@ class _MathBlockPiece(_MathPiece):
 # which is the whole reason the piece type exists: the joiner must never look
 # inside the rendering of, say, a fragment of ordinary text.
 #
-# We spell the character sets out explicitly instead of asking the unicodedata
-# module for the unicode category of a character, because unicodedata is not
-# available under Transcrypt and we would rather keep the door open to compiling
-# this module to JavaScript one day.
+# We spell the character sets out explicitly because the unicode category of a
+# character does not tell its atom class: '+', '=' and '∑' all have the category
+# 'Sm'.
 #
 # Any character that is not listed here is classified as ORD, which is the
 # conservative outcome: ORD means "join tightly", and a missing space is a
@@ -1761,6 +1775,14 @@ def _is_upright_latin_letter(c):
     return ((c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z'))
 
 
+def _skip_combining_marks(chars, i):
+    # Return the position in the list of characters `chars` of the first
+    # character at or after the position `i` that is not a combining mark.
+    while i < len(chars) and _is_combining_mark(chars[i]):
+        i = i + 1
+    return i
+
+
 def _segment_plain_str(s, upright_letters_are_op=True):
     r"""
     Split an ordinary string, one that carries no information about itself, into
@@ -1785,6 +1807,11 @@ def _segment_plain_str(s, upright_letters_are_op=True):
     - a character that is a binary operator, a relation, an opening or closing
       delimiter or a punctuation mark becomes an atom of its own;
 
+    - combining marks, such as the accent of '\bar{x}', belong to the atom of
+      the character in front of them, and don't change its class.  They don't
+      interrupt a run of letters or of digits either.  Marks at the very
+      beginning of the string make up an ordinary atom;
+
     - anything else becomes an ordinary atom of its own, one per character.
       This is the conservative outcome, since ordinary atoms are joined tightly
       and a missing space is a smaller error than a space in the wrong place.
@@ -1808,33 +1835,39 @@ def _segment_plain_str(s, upright_letters_are_op=True):
         if _is_upright_latin_letter(c):
             if upright_letters_are_op:
                 j = i
+                num_letters = 0
                 while j < num and _is_upright_latin_letter(chars[j]):
-                    j = j + 1
-                if j - i >= 2:
+                    j = _skip_combining_marks(chars, j + 1)
+                    num_letters = num_letters + 1
+                if num_letters >= 2:
                     atoms.append( ("".join(chars[i:j]), _OP,) )
                     i = j
                     continue
-            atoms.append( (c, _ORD,) )
-            i = i + 1
+            j = _skip_combining_marks(chars, i + 1)
+            atoms.append( ("".join(chars[i:j]), _ORD,) )
+            i = j
             continue
 
         if _is_ascii_digit(c):
             j = i
             while j < num:
                 if _is_ascii_digit(chars[j]):
-                    j = j + 1
+                    j = _skip_combining_marks(chars, j + 1)
                     continue
-                if chars[j] == '.' and j + 1 < num and _is_ascii_digit(chars[j+1]):
-                    j = j + 1
-                    continue
+                if chars[j] == '.':
+                    k = _skip_combining_marks(chars, j + 1)
+                    if k < num and _is_ascii_digit(chars[k]):
+                        j = k
+                        continue
                 break
             atoms.append( ("".join(chars[i:j]), _ORD,) )
             i = j
             continue
 
         cls = _math_char_classes.get(c, _ORD)
-        atoms.append( (c, cls,) )
-        i = i + 1
+        j = _skip_combining_marks(chars, i + 1)
+        atoms.append( ("".join(chars[i:j]), cls,) )
+        i = j
 
     return atoms
 
@@ -1911,12 +1944,21 @@ def _math_needs_space(cls_left, cls_right, text_left, text_right):
     return False
 
 
+def _ends_with_space(text):
+    # Whether `text` ends with a space.  The space can carry combining marks,
+    # because the bar of '\bar{x+y}' also goes over the spaces around the '+'.
+    i = len(text) - 1
+    while i >= 0 and _is_combining_mark(text[i]):
+        i = i - 1
+    return (i >= 0 and text[i] == ' ')
+
+
 def _math_separator(cls_left, cls_right, text_left, text_right):
     # The separator to place between two neighboring pieces.  A space that is
     # already there, at the end of the left rendering or at the beginning of the
     # right one, counts: this is what keeps '\text{if } x > 0' from ending up
     # with two spaces after the 'if'.
-    if text_left and text_left[-1] == ' ':
+    if _ends_with_space(text_left):
         return ''
     if text_right and text_right[0] == ' ':
         return ''
@@ -2089,9 +2131,18 @@ def _join_math_pieces(pieces, display=False, upright_letters_are_op=True):
             continue
         if seps[i-2] != '':
             continue
-        if r_texts[i-2].endswith(' ') or r_texts[i-1].startswith(' '):
+        if _ends_with_space(r_texts[i-2]) or r_texts[i-1].startswith(' '):
             continue
         seps[i-2] = ' '
+
+    #
+    # A combining mark at the beginning of a piece, as in '{x}' followed by a
+    # combining character in the source, still belongs to the character in front
+    # of it.  With a space in between, the mark would go onto the space.
+    #
+    for i in range(num - 1):
+        if _is_combining_mark(r_texts[i+1]):
+            seps[i] = ''
 
     result = [ r_texts[0] ]
     for i in range(num - 1):

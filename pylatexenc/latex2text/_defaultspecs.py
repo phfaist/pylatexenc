@@ -36,20 +36,6 @@ def _compose_accented_char(s):
     return unicodedata.normalize('NFC', s)
 ### ENDPATCH_LATEX2TEXT_COMPOSE_ACCENTED_CHAR
 
-### BEGINPATCH_LATEX2TEXT_IS_COMBINING_MARK
-import unicodedata
-
-def _is_combining_mark(ch):
-    # Whether the character `ch` is a combining mark, such as an accent, that
-    # attaches to the character in front of it.  These are the characters whose
-    # unicode general category is one of 'Mn', 'Mc' and 'Me'.
-    #
-    # Only the first element of `ch` is looked at because `_split_chars()` can
-    # hand out two of them together if the string contains a stray surrogate,
-    # while `unicodedata.category()` insists on a single one.
-    return unicodedata.category(ch[0]).startswith('M')
-### ENDPATCH_LATEX2TEXT_IS_COMBINING_MARK
-
 ### BEGINPATCH_LATEX2TEXT_TODAY
 import datetime
 
@@ -66,7 +52,7 @@ from ..latex2text import (
     fmt_matrix_environment_node, fmt_input_macro, fmt_math_text_style,
     fmt_list_environment, fmt_item_macro, fmt_subsuperscript_text,
     fmt_math_expression_in_delimiters,
-    _split_chars
+    _split_chars, _is_combining_mark
 )
 from ..latexnodes import nodes as latexnodes_nodes
 from .. import _util

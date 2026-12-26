@@ -53,6 +53,7 @@ from pylatexenc.latex2text import (
     fmt_math_expression_in_delimiters,
     default_math_expression_in,
     _advance_textcol,
+    _segment_plain_str,
 )
 
 # The JavaScript build is made without the functions that build the default
@@ -1231,6 +1232,103 @@ class TestFancyMathEngine(unittest.TestCase):
         # not add one of its own next to it
         self.assertEqual(self.fancy(r'$\text{if } x > 0$'),
                          'if ' + mvar('x') + ' > 0')
+
+    # --- accents ---
+
+    def test_no_space_between_a_letter_and_its_accent(self):
+        # the space that '_AB' calls for goes in front of its base, and not
+        # between the base and its accent
+        bar = u'\N{COMBINING OVERLINE}'
+        hat = u'\N{COMBINING CIRCUMFLEX ACCENT}'
+        self.assertEqual(self.fancy(r'$\bar{x}_{AB}$'),
+                         mvar('x') + bar + '_' + mvar('AB'))
+        self.assertEqual(self.fancy(r'$\hat{H}_{AB}$'),
+                         mvar('H') + hat + '_' + mvar('AB'))
+        self.assertEqual(self.fancy(r'$\tilde{\rho}_{AB}$'),
+                         u'ρ\N{COMBINING TILDE}_' + mvar('AB'))
+        self.assertEqual(self.fancy(r'$\hat{\bar{x}}_{AB}$'),
+                         mvar('x') + bar + hat + '_' + mvar('AB'))
+        self.assertEqual(self.fancy(r'$2\bar{x}_{AB}$'),
+                         '2 ' + mvar('x') + bar + '_' + mvar('AB'))
+        self.assertEqual(self.fancy(r'$\bar{AB}_{CD}$'),
+                         mvar('A') + bar + ' ' + mvar('B') + bar
+                         + '_' + mvar('CD'))
+
+    def test_accented_letters_stay_tight(self):
+        bar = u'\N{COMBINING OVERLINE}'
+        self.assertEqual(self.fancy(r'$2\bar{x}\bar{y}z$'),
+                         '2' + mvar('x') + bar + mvar('y') + bar + mvar('z'))
+        self.assertEqual(self.fancy(r'$\bar{x}_1$'), mvar('x') + bar + '₁')
+
+    def test_accented_operator_is_spaced_like_the_operator(self):
+        hat = u'\N{COMBINING CIRCUMFLEX ACCENT}'
+        dot = u'\N{COMBINING DOT ABOVE}'
+        a, b = mvar('a'), mvar('b')
+        self.assertEqual(self.fancy(r'$a\hat{+}b$'), a + ' +' + hat + ' ' + b)
+        self.assertEqual(self.fancy(r'$\hat{-}b$'), '-' + hat + b)
+        self.assertEqual(self.fancy(r'$a\dot{=}b$'), a + ' =' + dot + ' ' + b)
+        self.assertEqual(self.fancy(r'$a\dot{=}-b$'), a + ' =' + dot + ' -' + b)
+        self.assertEqual(self.fancy(r'$a\not\sqsubset b$'),
+                         a + u' ⊏\N{COMBINING LONG SOLIDUS OVERLAY} ' + b)
+        self.assertEqual(self.fancy(r'$\hat{\sum}_i b$'), '∑' + hat + 'ᵢ ' + b)
+        # this one is a single character
+        self.assertEqual(self.fancy(r'$a\not=b$'), a + ' ≠ ' + b)
+
+    def test_accented_function_name_is_spaced_like_the_function_name(self):
+        bar = u'\N{COMBINING OVERLINE}'
+        self.assertEqual(self.fancy(r'$\bar{\sin}x$'),
+                         's' + bar + 'i' + bar + 'n' + bar + ' ' + mvar('x'))
+        self.assertEqual(self.fancy(r'$\bar{\mathrm{AB}}_{CD}$'),
+                         'A' + bar + 'B' + bar + '_' + mvar('CD'))
+
+    def test_accent_over_a_number(self):
+        bar = u'\N{COMBINING OVERLINE}'
+        self.assertEqual(self.fancy(r'$x\bar{3.14}_{AB}$'),
+                         mvar('x') + ' 3' + bar + '.' + bar + '1' + bar
+                         + '4' + bar + '_' + mvar('AB'))
+
+    def test_accent_over_an_expression_with_spaces(self):
+        # the bar goes over the spaces, too; there is a single space, with a bar,
+        # on each side of the '+'
+        bar = u'\N{COMBINING OVERLINE}'
+        self.assertEqual(
+            self.fancy(r'$\bar{x+y}$'),
+            mvar('x') + bar + ' ' + bar + '+' + bar + ' ' + bar + mvar('y') + bar)
+
+    def test_no_space_in_front_of_a_combining_character_of_the_source(self):
+        # the combining character comes in a node of its own
+        bar = u'\N{COMBINING OVERLINE}'
+        self.assertEqual(self.fancy('$a{x}' + bar + '_{AB}$'),
+                         mvar('ax') + bar + '_' + mvar('AB'))
+        self.assertEqual(self.fancy('$x^q' + bar + 'y$'),
+                         mvar('x') + '^' + mvar('q') + bar + mvar('y'))
+
+    def test_segment_plain_str_with_combining_marks(self):
+        # accented with one mark, with two marks, and with a mark that lies
+        # outside of the basic multilingual plane
+        for m in (u'\u0305', u'\u0305\u0302', u'\U00010A0F'):
+            for c, cls in (('x', 'ord'), (u'\U0001D465', 'ord'), ('+', 'bin'),
+                           ('=', 'rel'), ('(', 'open'), (')', 'close'),
+                           (',', 'punct'), (u'∑', 'op'), ('sin', 'op'),
+                           ('3.14', 'ord')):
+                self.assertEqual(_segment_plain_str(c), [(c, cls,)])
+                self.assertEqual(_segment_plain_str(c + m), [(c + m, cls,)])
+                self.assertEqual(_segment_plain_str(c + m + '|'),
+                                 [(c + m, cls,), ('|', 'ord',)])
+            # marks inside of a run of letters or digits don't split it
+            self.assertEqual(_segment_plain_str('s' + m + 'in'),
+                             [('s' + m + 'in', 'op',)])
+            self.assertEqual(_segment_plain_str('3' + m + '.' + m + '1' + m + '4'),
+                             [('3' + m + '.' + m + '1' + m + '4', 'ord',)])
+            self.assertEqual(_segment_plain_str('3.' + m),
+                             [('3', 'ord',), ('.' + m, 'ord',)])
+            self.assertEqual(
+                _segment_plain_str('s' + m + 'in', upright_letters_are_op=False),
+                [('s' + m, 'ord',), ('i', 'ord',), ('n', 'ord',)])
+            # marks at the beginning have no character to belong to
+            self.assertEqual(_segment_plain_str(m), [(m, 'ord',)])
+            self.assertEqual(_segment_plain_str(m + '+'),
+                             [(m, 'ord',), ('+', 'bin',)])
 
     # --- superscripts and subscripts ---
 
