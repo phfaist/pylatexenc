@@ -172,6 +172,18 @@ def compose_accented_char(s):
 
 # ------------------------------------------------------------------------------
 #
+# In place of testing `unicodedata.category(…)` for the categories of the
+# combining marks.  JavaScript regular expressions know the unicode categories.
+#
+
+def is_combining_mark(ch):
+    __pragma__('js', "{}", """
+    return /^\\p{M}/u.test(ch);
+    """)
+
+
+# ------------------------------------------------------------------------------
+#
 # In place of the `datetime`-based rendering of '\today'.
 #
 # The month names are spelled out here rather than asked of the system, because

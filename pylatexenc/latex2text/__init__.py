@@ -1422,6 +1422,11 @@ class _MathWrappablePiece(_MathPiece):
 
 
 
+# The largest width, in number of characters, that the cells of a matrix are
+# padded to; see `_MathBlockPiece.column_width()`.
+_MAX_PADDED_CELL_WIDTH = 80
+
+
 class _MathBlockPiece(_MathPiece):
     r"""
     A large object made of rows and columns, such as a matrix, together with the
@@ -1429,7 +1434,9 @@ class _MathBlockPiece(_MathPiece):
 
     The rendering is the inline one, ``[ 1 2; 3 4 ]``, with the columns padded
     to a common width; the rows are separated by a semicolon and the columns by
-    a space.
+    a space.  A cell that is wider than `_MAX_PADDED_CELL_WIDTH` characters is
+    written out as it is and does not take part in the padding (see
+    `column_width()`).
 
     This is a math piece, rather than simply the string that the rendering
     amounts to, for one reason above all: a piece is opaque, so the joiner never
@@ -1477,11 +1484,22 @@ class _MathBlockPiece(_MathPiece):
     def column_width(self):
         r"""
         Return the width to which every column is padded, namely the width of the
-        widest cell of the whole object.
+        widest cell of the whole object, leaving aside the cells that are wider
+        than `_MAX_PADDED_CELL_WIDTH` characters.
+
+        This limit bounds the size of the output.  A cell can itself contain a
+        matrix.  If all cells were padded to the width of such a cell, whatever
+        its width, then each level of nested matrices would multiply the length
+        of the text by the number of cells, and a very short input could exhaust
+        the memory.  With the limit, the padding adds at most
+        `_MAX_PADDED_CELL_WIDTH` characters for each cell.
         """
         all_char_widths = [ _num_chars(x)  for row in self.rows  for x in row ]
+        padded_char_widths = [
+            w  for w in all_char_widths  if w <= _MAX_PADDED_CELL_WIDTH
+        ]
         # an empty matrix or array is valid LaTeX, and max() has no default here
-        return max(all_char_widths) if all_char_widths else 0
+        return max(padded_char_widths) if padded_char_widths else 0
 
     def to_text_inline(self):
         r"""
@@ -1489,10 +1507,13 @@ class _MathBlockPiece(_MathPiece):
         """
         max_char_width = self.column_width()
         # not str.rjust(), which pads to a given number of code units and not
-        # to a given number of characters (see `_split_chars()`)
+        # to a given number of characters (see `_split_chars()`).  A cell can be
+        # wider than max_char_width; max() is there because repeating a string a
+        # negative number of times gives an empty string in python, but can be an
+        # error in JavaScript
         contents = "; ".join([
             " ".join([
-                ' '*(max_char_width - _num_chars(x)) + x
+                ' '*max(0, max_char_width - _num_chars(x)) + x
                 for x in row
             ])
             for row in self.rows

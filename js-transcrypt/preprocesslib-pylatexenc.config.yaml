@@ -58,6 +58,9 @@ enabled_features:
     LATEX2TEXT_COMPOSE_ACCENTED_CHAR: |
       from latex2text_jscompat import compose_accented_char as _compose_accented_char
 
+    LATEX2TEXT_IS_COMBINING_MARK: |
+      from latex2text_jscompat import is_combining_mark as _is_combining_mark
+
     LATEX2TEXT_TODAY: |
       from latex2text_jscompat import latex_today as _latex_today
 

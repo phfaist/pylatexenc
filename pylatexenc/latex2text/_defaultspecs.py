@@ -36,6 +36,20 @@ def _compose_accented_char(s):
     return unicodedata.normalize('NFC', s)
 ### ENDPATCH_LATEX2TEXT_COMPOSE_ACCENTED_CHAR
 
+### BEGINPATCH_LATEX2TEXT_IS_COMBINING_MARK
+import unicodedata
+
+def _is_combining_mark(ch):
+    # Whether the character `ch` is a combining mark, such as an accent, that
+    # attaches to the character in front of it.  These are the characters whose
+    # unicode general category is one of 'Mn', 'Mc' and 'Me'.
+    #
+    # Only the first element of `ch` is looked at because `_split_chars()` can
+    # hand out two of them together if the string contains a stray surrogate,
+    # while `unicodedata.category()` insists on a single one.
+    return unicodedata.category(ch[0]).startswith('M')
+### ENDPATCH_LATEX2TEXT_IS_COMBINING_MARK
+
 ### BEGINPATCH_LATEX2TEXT_TODAY
 import datetime
 
@@ -2057,16 +2071,39 @@ def make_accented_char(node, combining, l2tobj):
     else:
         c = ' '
 
-    def getaccented(ch, combining):
+    def getaccented(ch, marks, combining):
         ch = str(ch)
         combining = str(combining)
         if (ch == u"\N{LATIN SMALL LETTER DOTLESS I}"):
             ch = u"i"
         if (ch == u"\N{LATIN SMALL LETTER DOTLESS J}"):
             ch = u"j"
-        return _compose_accented_char(str(ch)+combining)
+        return _compose_accented_char(str(ch)+marks+combining)
 
-    return u"".join([ getaccented(ch, combining) for ch in _split_chars(c) ])
+    # The argument can already contain combining marks, for instance those that
+    # an accent nested in this one left there.  Such a mark belongs to the
+    # character in front of it, and does not get an accent of its own: we add
+    # the accent once for each base character, behind the marks that the
+    # character already has.  If the marks were accented as well, then each
+    # level of nested accents would double the length of the text, and a very
+    # short input could exhaust the memory.
+    #
+    # Marks at the very beginning of the argument have no base character; they
+    # are kept together and get a single accent, too.
+    chars = _split_chars(c)
+    accented = []
+    i = 0
+    while i < len(chars):
+        # find the end of the marks that follow the character at position i
+        j = i + 1
+        while j < len(chars) and _is_combining_mark(chars[j]):
+            j = j + 1
+        accented.append(
+            getaccented(chars[i], u"".join(chars[i+1:j]), combining)
+        )
+        i = j
+
+    return u"".join(accented)
 
 
 def _accent_formatter(combining):

@@ -1523,6 +1523,43 @@ class TestMatrixEnvironments(unittest.TestCase):
             latex_to_text(r'$\begin{array}{cc} 1 & 22 \\ 333 & 4 \end{array}$'),
             '[   1  22; 333   4 ]')
 
+    def test_a_very_wide_cell_does_not_take_part_in_the_padding(self):
+        # up to a width of 80 characters, all cells are padded to the width of
+        # the widest one
+        self.assertEqual(
+            latex_to_text(r'$\begin{pmatrix} 1 & 22 \\ ' + '3' * 80
+                          + r' & 4 \end{pmatrix}$'),
+            '[ ' + ' ' * 79 + '1 ' + ' ' * 78 + '22; '
+            + '3' * 80 + ' ' + ' ' * 79 + '4 ]')
+        # a cell that is wider than that is written out as it is, and the other
+        # cells are padded to the widest one among themselves
+        self.assertEqual(
+            latex_to_text(r'$\begin{pmatrix} 1 & 22 \\ ' + '3' * 81
+                          + r' & 4 \end{pmatrix}$'),
+            '[  1 22; ' + '3' * 81 + '  4 ]')
+        self.assertEqual(
+            latex_to_text(r'$\begin{pmatrix} ' + '3' * 81 + r' \end{pmatrix}$'),
+            '[ ' + '3' * 81 + ' ]')
+
+    def test_nested_matrices(self):
+        self.assertEqual(
+            latex_to_text(r'$\begin{pmatrix}1&2\\'
+                          r'\begin{pmatrix}3&4\end{pmatrix}\end{pmatrix}$'),
+            '[       1       2; [ 3 4 ] ]')
+
+    def test_deeply_nested_matrices_do_not_blow_up(self):
+        # the length of the text used to triple with each level, so that a few
+        # hundred characters of input were enough to exhaust the memory
+        depth = 10
+        for start, end in (
+                ('\\begin{pmatrix}1&2\\\\', '\\end{pmatrix}'),
+                ('\\begin{pmatrix}', '\\\\1&2\\end{pmatrix}'),
+                ('\\begin{array}{cc}', '&1\\end{array}'),
+        ):
+            text = latex_to_text('$' + start * depth + '3' + end * depth + '$')
+            # the result without the limit has more than 5000 characters
+            self.assertTrue(len(text) < 500)
+
     def test_matrix_outside_of_math_mode(self):
         self.assertEqual(
             latex_to_text(r'\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}'),

@@ -471,6 +471,66 @@ class TestAccentMacros(unittest.TestCase):
                          u'\N{LATIN SMALL LETTER A WITH ACUTE}'
                          u'b\N{COMBINING ACUTE ACCENT}')
 
+    def test_accent_on_an_accented_argument(self):
+        # the outer accent is added once for each base character, behind the
+        # combining marks that the inner accent left there, and not once more
+        # for each of these marks
+        self.assertEqual(convert(r"\'{\`{x}}"),
+                         u'x\N{COMBINING GRAVE ACCENT}\N{COMBINING ACUTE ACCENT}')
+        self.assertEqual(convert(r'\^{\"{\`{q}}}'),
+                         u'q\N{COMBINING GRAVE ACCENT}\N{COMBINING DIAERESIS}'
+                         u'\N{COMBINING CIRCUMFLEX ACCENT}')
+        self.assertEqual(convert(r"\'{\`{xq}}"),
+                         u'x\N{COMBINING GRAVE ACCENT}\N{COMBINING ACUTE ACCENT}'
+                         u'q\N{COMBINING GRAVE ACCENT}\N{COMBINING ACUTE ACCENT}')
+        # where unicode has a single character for the combination, that is the
+        # character we get, even if there is another mark in between
+        self.assertEqual(convert(r"\'{\^{a}}"),
+                         u'\N{LATIN SMALL LETTER A WITH CIRCUMFLEX AND ACUTE}')
+        self.assertEqual(convert(r"\'{\b{a}}"),
+                         u'\N{LATIN SMALL LETTER A WITH ACUTE}'
+                         u'\N{COMBINING MACRON BELOW}')
+        self.assertEqual(convert(r"\'{\b{\i}}"),
+                         u'\N{LATIN SMALL LETTER I WITH ACUTE}'
+                         u'\N{COMBINING MACRON BELOW}')
+
+    def test_accent_on_an_accented_argument_inside_a_formula(self):
+        # the italic letter is outside of the basic multilingual plane
+        self.assertEqual(convert(r'$\hat{\vec{x}}$'),
+                         u'\U0001D465\N{COMBINING RIGHT ARROW ABOVE}'
+                         u'\N{COMBINING CIRCUMFLEX ACCENT}')
+        self.assertEqual(convert(r'$\hat{\vec{xy}}$'),
+                         u'\U0001D465\N{COMBINING RIGHT ARROW ABOVE}'
+                         u'\N{COMBINING CIRCUMFLEX ACCENT}'
+                         u'\U0001D466\N{COMBINING RIGHT ARROW ABOVE}'
+                         u'\N{COMBINING CIRCUMFLEX ACCENT}')
+
+    def test_accent_on_combining_marks_written_in_the_source(self):
+        self.assertEqual(convert(u"\\'{x\N{COMBINING TILDE}q}"),
+                         u'x\N{COMBINING TILDE}\N{COMBINING ACUTE ACCENT}'
+                         u'q\N{COMBINING ACUTE ACCENT}')
+        # marks with no base character in front of them get a single accent
+        self.assertEqual(convert(u"\\'{\N{COMBINING TILDE}\N{COMBINING BREVE}x}"),
+                         u'\N{COMBINING TILDE}\N{COMBINING BREVE}'
+                         u'\N{COMBINING ACUTE ACCENT}'
+                         u'x\N{COMBINING ACUTE ACCENT}')
+
+    def test_deeply_nested_accents_do_not_blow_up(self):
+        # each level adds a single accent; the length of the text used to double
+        # with each level instead, so that a hundred characters of input were
+        # enough to exhaust the memory
+        depth = 12
+        accents = u'\N{COMBINING ACUTE ACCENT}' * depth
+        self.assertEqual(convert("\\'{" * depth + 'x' + '}' * depth),
+                         u'x' + accents)
+        self.assertEqual(convert('$' + '\\acute{' * depth + 'x' + '}' * depth + '$'),
+                         u'\U0001D465' + accents)
+        # also if there is no character that carries the accents
+        self.assertEqual(
+            convert("\\'{" * depth + u'\N{COMBINING TILDE}' + '}' * depth),
+            u'\N{COMBINING TILDE}' + accents
+        )
+
     def test_accent_on_an_empty_argument(self):
         self.assertEqual(convert(r"\'{}"), '')
 
