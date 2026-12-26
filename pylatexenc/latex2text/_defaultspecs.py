@@ -303,8 +303,10 @@ def _picture_box_formatter(macroname):
         if node.nodeargd is not None and node.nodeargd.argnlist:
             argnlist = node.nodeargd.argnlist
             content = argnlist[len(argnlist) - 1]
+            # isinstance() because an argument can also be a node list, which
+            # does not have the method isNodeType()
             if content is not None \
-               and content.isNodeType(latexnodes_nodes.LatexCharsNode) \
+               and isinstance(content, latexnodes_nodes.LatexCharsNode) \
                and content.chars == '(':
                 return content.chars
         return box_formatter(node, l2tobj)
@@ -312,24 +314,53 @@ def _picture_box_formatter(macroname):
     return formatter
 
 
+def _get_verbatim_text(node, l2tobj):
+    # The content of '\verb|...|' as a string.  The default definition of '\verb'
+    # in the latex walker provides it as an attribute.  For other definitions,
+    # and for nodes that were not created by the latex walker, it is made up of
+    # the characters in the last argument.  (If the argument was not parsed as
+    # verbatim content, then it can also contain other nodes than characters.
+    # These are converted as usual.)
+    if node.nodeargd is None:
+        return ''
+    verbatim_text = getattr(node.nodeargd, 'verbatim_text', None)
+    if verbatim_text is not None:
+        return verbatim_text
+
+    argnlist = node.nodeargd.argnlist
+    if argnlist is None or len(argnlist) == 0:
+        return ''
+    arg = argnlist[len(argnlist) - 1]
+    if arg is None:
+        return ''
+    if isinstance(arg, latexnodes_nodes.LatexNodeList):
+        nodes = arg
+    elif arg.isNodeType(latexnodes_nodes.LatexGroupNode):
+        nodes = arg.nodelist
+    else:
+        nodes = [arg]
+    if nodes is None:
+        # the content could not be parsed
+        return ''
+    verbatim_text = ''
+    for n in nodes:
+        if n is not None and n.isNodeType(latexnodes_nodes.LatexCharsNode):
+            verbatim_text += n.chars
+        else:
+            verbatim_text += str(l2tobj.node_to_text(n))
+    return verbatim_text
+
+
 def _verb_formatter(node, l2tobj):
     # '\verb|...|' typesets its content exactly as written, and in text mode also
-    # inside of a formula.  The latex walker provides the content as a string.
-    # It is not converted like ordinary characters are, because this would
-    # reflow it (the `fill_text=` option), and drop it if it is only whitespace.
-    # The font style of the surrounding text still applies to it, as it does to
-    # the contents of a '{verbatim}' environment.
-    verbatim_text = None
-    if node.nodeargd is not None:
-        verbatim_text = getattr(node.nodeargd, 'verbatim_text', None)
-    if verbatim_text is None:
-        # no content, or a custom definition of '\verb' in the latex walker
-        return l2tobj.node_arg_to_text(node, 0)
-
+    # inside of a formula.  It is not converted like ordinary characters are,
+    # because this would reflow it (the `fill_text=` option), and drop it if it
+    # is only whitespace.  The font style of the surrounding text still applies
+    # to it, as it does to the contents of a '{verbatim}' environment.
     in_math_mode = l2tobj.state.in_math_mode
 
     with l2tobj.push_state(in_math_mode=False):
-        text = l2tobj._apply_fontstyle(verbatim_text)
+        text = l2tobj._apply_fontstyle(_get_verbatim_text(node, l2tobj))
 
     if not in_math_mode or not _is_fancy_math(l2tobj):
         return text

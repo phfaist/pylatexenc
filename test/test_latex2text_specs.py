@@ -19,6 +19,14 @@
 import unittest
 
 from pylatexenc.latex2text import LatexNodes2Text, MacroTextSpec
+from pylatexenc.latexnodes import LatexArgumentSpec, ParsedArguments
+from pylatexenc.latexnodes.nodes import (
+    LatexCharsNode, LatexGroupNode, LatexMacroNode, LatexMathNode, LatexNodeList
+)
+from pylatexenc.latexnodes.parsers import (
+    LatexDelimitedVerbatimParser, LatexExpressionParser
+)
+from pylatexenc.macrospec import MacroSpec
 
 # The two default definition databases have to be imported from the modules
 # that hold them and threaded through explicitly, because the convenience
@@ -42,6 +50,35 @@ def convert(latex, **options):
                           **options)
     return l2t.latex_to_text(latex,
                              latex_context=get_latexwalker_default_context_db())
+
+
+def convert_with_macro_spec(latex, macro_spec, **options):
+    r"""
+    Convert `latex` to text like `convert()`, but parse it with the given
+    specification of a macro instead of the default one of that macro.
+    """
+    latex_context = get_latexwalker_default_context_db()
+    latex_context.add_context_category('tests', macros=[macro_spec], prepend=True)
+    l2t = LatexNodes2Text(latex_context=get_latex2text_default_context_db(),
+                          **options)
+    return l2t.latex_to_text(latex, latex_context=latex_context)
+
+
+def convert_macro_node(macroname, nodeargd, in_formula=False):
+    r"""
+    Convert to text a macro node that is built by hand, with a letter on each
+    side of it, and put it in a formula if `in_formula` is set.
+    """
+    nodelist = [
+        LatexCharsNode(chars='a'),
+        LatexMacroNode(macroname=macroname, nodeargd=nodeargd),
+        LatexCharsNode(chars='b'),
+    ]
+    if in_formula:
+        nodelist = [ LatexMathNode(displaytype='inline', delimiters=('$', '$'),
+                                   nodelist=LatexNodeList(nodelist)) ]
+    l2t = LatexNodes2Text(latex_context=get_latex2text_default_context_db())
+    return l2t.nodelist_to_text(LatexNodeList(nodelist))
 
 
 def convert_plain(latex):
@@ -1038,6 +1075,56 @@ class TestVerbatimMacros(unittest.TestCase):
             convert(r'\textbf{\begin{verbatim}a_b\end{verbatim}}'),
             '\U0001D41A_\U0001D41B')
 
+    def test_verb_macro_with_a_custom_specification(self):
+        # the default specification provides the content as an attribute of the
+        # node, but other ones don't
+        verbatim_arg = LatexArgumentSpec(LatexDelimitedVerbatimParser())
+        spec = MacroSpec('verb', arguments_spec_list=[verbatim_arg])
+        starred_spec = MacroSpec('verb', arguments_spec_list=['*', verbatim_arg])
+
+        for s in (spec, starred_spec):
+            self.assertEqual(convert_with_macro_spec(r'x\verb|a_b  c|y', s),
+                             'xa_b  cy')
+            self.assertEqual(convert_with_macro_spec(r'x\verb| |y', s), 'x y')
+            self.assertEqual(convert_with_macro_spec(r'x\verb||y', s), 'xy')
+            self.assertEqual(convert_with_macro_spec(r'$x=\verb|a  b-c|$', s),
+                             '\U0001D465 = a  b-c')
+            self.assertEqual(
+                convert_with_macro_spec(r'x \verb|a  b   c  d  e|', s, fill_text=10),
+                'x a  b   c  d  e')
+            self.assertEqual(convert_with_macro_spec(r'\textbf{\verb|a_b|}', s),
+                             '\U0001D41A_\U0001D41B')
+
+        self.assertEqual(
+            convert_with_macro_spec(r'x\verb*|a  b|y', starred_spec), 'xa  by')
+
+    def test_verb_macro_with_an_argument_that_is_not_verbatim(self):
+        spec = MacroSpec('verb', '{')
+        self.assertEqual(convert_with_macro_spec(r'x\verb{a_b  \ae}y', spec),
+                         u'xa_b  \N{LATIN SMALL LETTER AE}y')
+
+    def test_verb_macro_node_built_by_hand(self):
+        chars = LatexCharsNode(chars='c  d')
+        group = LatexGroupNode(delimiters=('|', '|'), nodelist=LatexNodeList([chars]))
+        for arg in (chars, group, LatexNodeList([chars])):
+            self.assertEqual(
+                convert_macro_node('verb', ParsedArguments(argnlist=[arg])),
+                'ac  db')
+            self.assertEqual(
+                convert_macro_node('verb', ParsedArguments(argnlist=[None, arg]),
+                                   in_formula=True),
+                '\U0001D44E c  d \U0001D44F')
+
+    def test_verb_macro_without_an_argument(self):
+        empty_group = LatexGroupNode(delimiters=('|', '|'), nodelist=None)
+        for nodeargd in (None, ParsedArguments(argnlist=[]),
+                         ParsedArguments(argnlist=[None]),
+                         ParsedArguments(argnlist=[LatexNodeList([])]),
+                         ParsedArguments(argnlist=[empty_group])):
+            self.assertEqual(convert_macro_node('verb', nodeargd), 'ab')
+            self.assertEqual(convert_macro_node('verb', nodeargd, in_formula=True),
+                             '\U0001D44E\U0001D44F')
+
 
 class TestBoxAndPhantomMacros(unittest.TestCase):
     r"""
@@ -1124,6 +1211,28 @@ class TestBoxAndPhantomMacros(unittest.TestCase):
         self.assertEqual(
             convert(r'\textbf{\begin{minipage}{1cm}ab\end{minipage}}'),
             '\U0001D41A\U0001D41B')
+
+    def test_box_macros_without_arguments(self):
+        for macroname in ('mbox', 'raisebox', 'rotatebox', 'scalebox', 'resizebox',
+                          'makebox', 'framebox', 'parbox', 'savebox'):
+            for nodeargd in (None, ParsedArguments(argnlist=[]),
+                             ParsedArguments(argnlist=[None]),
+                             ParsedArguments(argnlist=[LatexNodeList([])])):
+                self.assertEqual(convert_macro_node(macroname, nodeargd), 'ab')
+                self.assertEqual(
+                    convert_macro_node(macroname, nodeargd, in_formula=True),
+                    '\U0001D44E\U0001D44F')
+
+    def test_box_macros_with_a_node_list_as_argument(self):
+        # LatexExpressionParser() gives a node list and not a group node
+        content_arg = LatexArgumentSpec(LatexExpressionParser())
+        for macroname in ('raisebox', 'makebox', 'framebox', 'savebox'):
+            spec = MacroSpec(macroname, arguments_spec_list=['[', content_arg])
+            latex = '\\' + macroname + '[1cm]{cd}'
+            self.assertEqual(convert_with_macro_spec('a' + latex + 'b', spec),
+                             'acdb')
+            self.assertEqual(convert_with_macro_spec('$a' + latex + 'b$', spec),
+                             '\U0001D44E cd \U0001D44F')
 
     def test_box_macros_in_picture_mode(self):
         # the dimensions in parentheses are not recognized as such; they
