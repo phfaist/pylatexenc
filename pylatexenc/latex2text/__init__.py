@@ -332,6 +332,10 @@ def fmt_placeholder_node(node, l2tobj):
     return _do_fmt_placeholder_node(name, l2tobj)
 
 
+# Cells of a matrix that are wider than this don't take part in the alignment of
+# the columns, see fmt_matrix_environment_node().
+_matrix_max_aligned_cell_width = 80
+
 def fmt_matrix_environment_node(node, l2tobj):
     r"""
     This function can be used as a callable in :py:class:`EnvironmentTextSpec`
@@ -339,6 +343,13 @@ def fmt_matrix_environment_node(node, l2tobj):
 
     The contents is parsed by separating columns with ``&``'s and rows with
     ``\\``'s, and is rendered in the form ``[  a11  a12  ;  a21  a22  ]``.
+
+    The cells are padded with spaces to the width of the widest cell.  Cells that
+    are wider than 80 characters are ignored for determining this width, and are
+    written out without any padding.  This bounds the size of the output: if all
+    cells were always padded to the width of the widest one, then a matrix inside
+    of a cell of another matrix, and so on, would multiply the length of the text
+    at each level, and a short input could use up all of the memory.
 
     .. versionadded:: 2.8
 
@@ -383,7 +394,9 @@ def fmt_matrix_environment_node(node, l2tobj):
     state.new_row() # finish the last row
 
     # now format the contents as array --
-    max_char_width = max( ( len(x)  for row in state.matrix_rows  for x in row ) )
+    aligned_widths = [ len(x)  for row in state.matrix_rows  for x in row
+                       if len(x) <= _matrix_max_aligned_cell_width ]
+    max_char_width = max(aligned_widths) if aligned_widths else 0
     matrix_contents = "; ".join( (
         " ".join( (
             x.rjust(max_char_width, ' ')

@@ -1547,24 +1547,58 @@ unicode_accents_list = (
 
     )
 
+# Composing a character with the combining marks that follow it includes sorting
+# the marks, which takes a time that grows like the square of their number.  Don't
+# compose if there are more marks than this.  The same limit is used by the
+# "Stream-Safe Text Format" of the Unicode Standard Annex 15; it is well beyond
+# what occurs in the writing of any language.
+_max_combining_marks_to_compose = 30
+
 def make_accented_char(node, combining, l2tobj):
+    r"""
+    Add the combining accent `combining` to each character of the macro's
+    argument, for instance ``\^{ab}`` puts an accent on 'a' and on 'b'.
+
+    A combining mark that is already present in the argument, for instance
+    because of an inner accent macro as in ``\'{\`{x}}``, belongs to the
+    character in front of it.  Such a group of a character and its marks gets
+    the new accent only once, after the marks that are already there.  If the
+    marks themselves got the accent too, then each level of nested accent macros
+    would double the length of the text, and a very short input could use up all
+    of the memory.
+    """
     if node.nodeargs and len(node.nodeargs):
         nodearg = node.nodeargs[0]
         c = l2tobj.nodelist_to_text([nodearg]).strip()
     else:
         c = ' '
 
-    def getaccented(ch, combining):
-        ch = unicode(ch)
-        combining = unicode(combining)
+    c = unicode(c)
+    combining = unicode(combining)
+
+    def getaccented(ch, marks):
         if (ch == u"\N{LATIN SMALL LETTER DOTLESS I}"):
             ch = u"i"
         if (ch == u"\N{LATIN SMALL LETTER DOTLESS J}"):
             ch = u"j"
         #print u"Accenting %s with %s"%(ch, combining) # this causes UnicdeDecodeError!!!
-        return unicodedata.normalize('NFC', unicode(ch)+combining)
+        accented = ch + marks + combining
+        if len(marks) > _max_combining_marks_to_compose:
+            return accented
+        return unicodedata.normalize('NFC', accented)
 
-    return u"".join([getaccented(ch, combining) for ch in c])
+    # Marks at the very beginning have no character in front of them; there, the
+    # first mark takes the role of the character.
+    pieces = []
+    pos = 0
+    while pos < len(c):
+        end = pos + 1
+        while end < len(c) and unicodedata.category(c[end]).startswith('M'):
+            end += 1
+        pieces.append(getaccented(c[pos], c[pos+1:end]))
+        pos = end
+
+    return u"".join(pieces)
 
 
 for u in unicode_accents_list:

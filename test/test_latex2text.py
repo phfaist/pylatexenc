@@ -78,6 +78,74 @@ where $i$ is the “imaginary unit.”
             '''$1 {} 2$'''.format(unicodedata.normalize('NFC', "=\N{COMBINING LONG SOLIDUS OVERLAY}"))
         )
 
+    def test_accents_nested(self):
+        acute = "\N{COMBINING ACUTE ACCENT}"
+        grave = "\N{COMBINING GRAVE ACCENT}"
+        circumflex = "\N{COMBINING CIRCUMFLEX ACCENT}"
+        for latex, text in (
+                # several characters in the argument
+                (r"\^{ab}", "\N{LATIN SMALL LETTER A WITH CIRCUMFLEX}b" + circumflex),
+                (r"\^{a b}", "\N{LATIN SMALL LETTER A WITH CIRCUMFLEX} "
+                 + circumflex + "b" + circumflex),
+                # one accent per character, the inner accent comes first
+                (r"\'{\`{x}}", "x" + grave + acute),
+                (r"\`{\'{x}}", "x" + acute + grave),
+                (r"\'{\'{x}}", "x" + acute + acute),
+                (r"\^{\'{\`{x}}}", "x" + grave + acute + circumflex),
+                (r"\^{\'{x}y}", "x" + acute + circumflex + "\N{LATIN SMALL LETTER Y WITH CIRCUMFLEX}"),
+                (r"$\hat{\vec{x}}$",
+                 "x\N{COMBINING RIGHT ARROW ABOVE}" + circumflex),
+                # combinations that exist as a single character
+                (r"\'{\^{e}}", "\N{LATIN SMALL LETTER E WITH CIRCUMFLEX AND ACUTE}"),
+                (r"\^{\d{e}}", "\N{LATIN SMALL LETTER E WITH CIRCUMFLEX AND DOT BELOW}"),
+                (r"\d{\^{e}}", "\N{LATIN SMALL LETTER E WITH CIRCUMFLEX AND DOT BELOW}"),
+                # dotless i and j
+                (r"\'{\i}", "\N{LATIN SMALL LETTER I WITH ACUTE}"),
+                (r"\^{\j}", "\N{LATIN SMALL LETTER J WITH CIRCUMFLEX}"),
+                (r"\'{\`{\i}}", "\N{LATIN SMALL LETTER I WITH GRAVE}" + acute),
+                # combining marks that are written directly in the input
+                ("\\'{x" + grave + "}", "x" + grave + acute),
+                ("\\^{e\N{COMBINING DOT BELOW}}",
+                 "\N{LATIN SMALL LETTER E WITH CIRCUMFLEX AND DOT BELOW}"),
+                # no character in front of the combining marks
+                ("\\'{" + grave + "}", grave + acute),
+                ("\\'{" + grave + circumflex + "x}",
+                 grave + circumflex + acute + "x" + acute),
+        ):
+            self.assertEqual(LatexNodes2Text().latex_to_text(latex), text)
+
+    def test_accents_nested_output_size(self):
+        # the length must not double at each level
+        acute = "\N{COMBINING ACUTE ACCENT}"
+        self.assertEqual(
+            LatexNodes2Text().latex_to_text(r"\'{" * 12 + "x" + "}" * 12),
+            "x" + acute * 12
+        )
+        self.assertEqual(
+            LatexNodes2Text().latex_to_text(r"\'{" * 12 + "xy" + "}" * 12),
+            "x" + acute * 12 + "\N{LATIN SMALL LETTER Y WITH ACUTE}" + acute * 11
+        )
+        # also if there is no character that carries the accents
+        self.assertEqual(
+            LatexNodes2Text().latex_to_text(r"\'{" * 12 + acute + "}" * 12),
+            acute * 13
+        )
+
+    def test_accents_many_combining_marks(self):
+        acute = "\N{COMBINING ACUTE ACCENT}"
+        dotbelow = "\N{COMBINING DOT BELOW}"
+        circumflex = "\N{COMBINING CIRCUMFLEX ACCENT}"
+        # composing also sorts the marks, a dot below comes first
+        self.assertEqual(
+            LatexNodes2Text().latex_to_text("\\^{x" + (acute + dotbelow)*15 + "}"),
+            "x" + dotbelow*15 + acute*15 + circumflex
+        )
+        # this is not done for more than 30 marks because it can take very long
+        self.assertEqual(
+            LatexNodes2Text().latex_to_text("\\^{x" + (acute + dotbelow)*16 + "}"),
+            "x" + (acute + dotbelow)*16 + circumflex
+        )
+
 
     def test_keep_braced_groups(self):
         self.assertEqual(
@@ -741,6 +809,50 @@ above. """
                 ),
                 "[      1      2 abcdef;      3      4 ]"
             )
+
+    def test_repl_matrix_environment_padding(self):
+
+        def pmatrix(x):
+            return LatexNodes2Text().latex_to_text(
+                r"\begin{pmatrix}" + x + r"\end{pmatrix}"
+            )
+
+        self.assertEqual(
+            pmatrix(r"1 &   2 & abcdef\\ 3 & 4"),
+            "[      1      2 abcdef;      3      4 ]"
+        )
+        # cells up to 80 characters wide are aligned
+        self.assertEqual(
+            pmatrix(r"a & " + "x"*80 + r"\\ bb & c"),
+            "[ " + " "*79 + "a " + "x"*80 + "; " + " "*78 + "bb " + " "*79 + "c ]"
+        )
+        # wider cells are not, the other ones are still aligned with each other
+        self.assertEqual(
+            pmatrix(r"a & " + "x"*81 + r"\\ bb & c"),
+            "[  a " + "x"*81 + "; bb  c ]"
+        )
+        self.assertEqual(
+            pmatrix("x"*81 + r"\\" + "y"*100),
+            "[ " + "x"*81 + "; " + "y"*100 + " ]"
+        )
+        # no cell at all
+        self.assertEqualUpToWhitespace(pmatrix(""), "[ ]")
+
+    def test_repl_matrix_environment_nested_output_size(self):
+
+        def nested(depth):
+            return LatexNodes2Text().latex_to_text(
+                "$" + r"\begin{pmatrix}a&b\\" * depth + "x"
+                + r"\end{pmatrix}" * depth + "$"
+            )
+
+        self.assertEqual(nested(2), "[          a          b; [ a b; x ] ]")
+
+        # the length must not be multiplied at each level; once the inner matrix
+        # is wider than the limit, each level adds the same number of characters
+        lengths = [ len(nested(depth)) for depth in (10, 11, 12) ]
+        self.assertEqual(lengths[2] - lengths[1], lengths[1] - lengths[0])
+        self.assertTrue(lengths[2] < 1000)
 
     def test_repl_doc_title(self):
 
