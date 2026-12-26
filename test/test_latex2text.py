@@ -52,6 +52,7 @@ from pylatexenc.latex2text import (
     fmt_subsuperscript_text,
     fmt_math_expression_in_delimiters,
     default_math_expression_in,
+    _advance_textcol,
 )
 
 # The JavaScript build is made without the functions that build the default
@@ -453,6 +454,91 @@ class TestOptions(unittest.TestCase):
         self.assertIsNone(make_l2t().state.text_fontstyle)
         self.assertEqual(make_l2t(text_fontstyle='bold').state.text_fontstyle,
                          'bold')
+
+
+class TextcolRecorder(LatexNodes2Text):
+    r"""Records the text column at which each node gets rendered."""
+
+    def __init__(self, **options):
+        super(TextcolRecorder, self).__init__(
+            latex_context=get_latex2text_default_context_db(), **options)
+        self.textcols = []
+
+    def node_to_text(self, node, prev_node_hint=None, textcol=0, state=None):
+        self.textcols.append(textcol)
+        return super(TextcolRecorder, self).node_to_text(
+            node, prev_node_hint=prev_node_hint, textcol=textcol, state=state)
+
+
+class TestTextColumn(unittest.TestCase):
+    r"""The text column that is passed on to each node, i.e., the number of
+    characters since the last line break.  The text filling relies on it."""
+
+    def textcols(self, latex, **options):
+        l2t = TextcolRecorder(**options)
+        l2t.latex_to_text(latex,
+                          latex_context=get_latexwalker_default_context_db())
+        return l2t.textcols
+
+    def test_columns_on_a_single_line(self):
+        # the nodes are 'abc', '\ae', 'de', '\ss', and 'f'
+        self.assertEqual(self.textcols(r'abc\ae{}de\ss f'),
+                         [0, 3, 4, 4, 6, 7])
+
+    def test_columns_restart_after_a_line_break(self):
+        # the line break is inside of the chars node, at its end, or it comes
+        # from the rendering of a macro
+        self.assertEqual(self.textcols('abc\nde\\ae'), [0, 2])
+        self.assertEqual(self.textcols('abc\n\\ae'), [0, 0])
+        self.assertEqual(self.textcols('abc\\\\de\\ae'), [0, 3, 0, 2])
+
+    def test_columns_count_the_space_after_a_macro(self):
+        # with this option, that space is put in front of the chars node 'x'
+        options = {'strict_latex_spaces': {'between-macro-and-chars': False}}
+        self.assertEqual(self.textcols('ab\\ae   x\\ae', **options), [0, 2, 6, 7])
+        # and a line break in it starts a new line
+        self.assertEqual(self.textcols('ab\\ae \n x\\ae', **options), [0, 2, 1, 2])
+        # by default, it is dropped
+        self.assertEqual(self.textcols('ab\\ae   x\\ae'), [0, 2, 3, 4])
+
+    def test_columns_count_characters(self):
+        # characters outside of the basic multilingual plane count once, also
+        # where a string is a sequence of sixteen-bit units as in JavaScript
+        self.assertEqual(self.textcols(r'\textbf{ab}c\ae'), [0, 0, 2, 3])
+        self.assertEqual(self.textcols('\U0001D41A\U0001D41B\\ae x'), [0, 2, 3])
+
+    def test_columns_of_a_character_in_two_halves(self):
+        # the two halves of a character, as they are seen in JavaScript, that
+        # come from two different nodes are a single character
+        l2t = TextcolRecorder()
+        l2t.latex_context.add_context_category('halves', prepend=True, macros=[
+            MacroTextSpec('one', simplify_repl=chr(0xD835)),
+            MacroTextSpec('two', simplify_repl=chr(0xDC1A)),
+        ])
+        l2t.latex_to_text(r'a\one\two b',
+                          latex_context=get_latexwalker_default_context_db())
+        self.assertEqual(l2t.textcols, [0, 1, 2, 2])
+
+    def test_columns_are_zero_in_a_fancy_formula(self):
+        self.assertEqual(self.textcols(r'ab$x\alpha y$c'), [0, 2, 0, 0, 0, 5])
+
+    def test_advance_textcol(self):
+        self.assertEqual(_advance_textcol(0, '', ''), (0, '',))
+        self.assertEqual(_advance_textcol(0, '', 'ab'), (2, 'b',))
+        self.assertEqual(_advance_textcol(1000, 'x', 'ab'), (1002, 'b',))
+        self.assertEqual(_advance_textcol(1000, 'x', ''), (1000, 'x',))
+        self.assertEqual(_advance_textcol(1000, 'x', 'a\nb\ncde'), (3, 'e',))
+        self.assertEqual(_advance_textcol(1000, 'x', 'ab\n'), (0, '',))
+
+    def test_fill_text_after_macros_and_line_breaks(self):
+        self.assertEqual(
+            latex_to_text('\\textbf{bold} aaa bbb ccc\\\\ddd \\ae{} eee fff ggg',
+                          fill_text=12),
+            mbold('bold') + ' aaa bbb\nccc\nddd æ eee fff\nggg')
+        self.assertEqual(
+            latex_to_text('aaa bbb \\ae   ccc ddd', fill_text=12,
+                          strict_latex_spaces={'between-macro-and-chars': False}),
+            'aaa bbb æ   \nccc ddd')
 
 
 

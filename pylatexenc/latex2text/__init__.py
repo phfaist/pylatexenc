@@ -139,6 +139,35 @@ def _num_chars(s):
     return len(_split_chars(s))
 
 
+def _advance_textcol(textcol, last_char, text):
+    r"""
+    Keep track of the text column, i.e. of the number of characters since the
+    last line break, while a text is being put together piece by piece.
+
+    The text so far ends in column `textcol`, and `last_char` is the last
+    character of its last line (an empty string if that line is empty).  Returns
+    the pair of the new values of `textcol` and `last_char` once `text` was
+    appended.  Only `text` is looked at, so that the time this takes does not
+    depend on how long the line already is.
+
+    The last character is needed because in JavaScript the two halves of a
+    character can arrive in two different pieces (see `_split_chars()`), and
+    they must be counted as a single character then.
+    """
+    last_nl_pos = text.rfind('\n')
+    if last_nl_pos != -1:
+        textcol = 0
+        last_char = ''
+        text = text[last_nl_pos+1:]
+    if last_char:
+        # it is counted again below, along with the characters of `text`
+        textcol = textcol - 1
+    chars = _split_chars(last_char + text)
+    if len(chars) == 0:
+        return (0, '',)
+    return (textcol + len(chars), chars[len(chars)-1],)
+
+
 
 class MacroTextSpec(object):
     """
@@ -3004,7 +3033,13 @@ class LatexNodes2Text(object):
             fancy_math = ( self.math_mode == 'fancy' and self.state.in_math_mode )
 
             parts = [] # the rendered items, for the formula joiner
-            s = '' # the text rendered so far, for the text filling
+            s = '' # the text rendered so far
+            # the column in which `s` ends, for the text filling: in characters
+            # and not in code units, because the text filling lines the columns
+            # up by counting characters.  It stays at zero in the fancy engine's
+            # math mode, because the text filling never applies to a formula.
+            textcol = 0
+            last_char = '' # see _advance_textcol()
             prev_node = None
             for node in nodelist:
                 if self._is_bare_macro_node(prev_node) and \
@@ -3026,18 +3061,9 @@ class LatexNodes2Text(object):
                         # putting it back here would defeat the joiner --
                         # '$4 \pi c$' would come out as '4π 𝑐' instead of '4π𝑐'.
                         s += prev_node.macro_post_space
-
-                if fancy_math:
-                    # the text filling never applies to a formula
-                    textcol = 0
-                else:
-                    # in characters and not in code units, because the text
-                    # filling below lines the columns up by counting characters
-                    last_nl_pos = s.rfind('\n')
-                    if last_nl_pos != -1:
-                        textcol = _num_chars(s[last_nl_pos+1:])
-                    else:
-                        textcol = _num_chars(s)
+                        textcol, last_char = _advance_textcol(
+                            textcol, last_char, prev_node.macro_post_space
+                        )
 
                 r = self.node_to_text(node, textcol=textcol)
 
@@ -3049,7 +3075,11 @@ class LatexNodes2Text(object):
                     # simplify_repl that returns something else should keep
                     # raising a TypeError here rather than have its str()
                     # silently rendered.
+                    prev_len = len(s)
                     s += r
+                    textcol, last_char = _advance_textcol(
+                        textcol, last_char, s[prev_len:]
+                    )
 
                 prev_node = node
 
