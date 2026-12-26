@@ -523,6 +523,45 @@ class TestTextColumn(unittest.TestCase):
     def test_columns_are_zero_in_a_fancy_formula(self):
         self.assertEqual(self.textcols(r'ab$x\alpha y$c'), [0, 2, 0, 0, 0, 5])
 
+    def test_columns_after_a_macro_without_text(self):
+        # the space after a macro also counts if the macro itself gives no text
+        options = {'strict_latex_spaces': {'between-macro-and-chars': False}}
+        self.assertEqual(self.textcols('ab\\unknown   x\\ae  y\\ae', **options),
+                         [0, 2, 5, 6, 9, 10])
+
+### BEGIN_TEST_PYLATEXENC_SKIP
+    def test_text_is_counted_only_if_a_node_follows(self):
+        counted = []
+        def recording_advance_textcol(textcol, last_char, text):
+            counted.append(text)
+            return _advance_textcol(textcol, last_char, text)
+
+        latex2text._advance_textcol = recording_advance_textcol
+        try:
+            text = latex_to_text('{'*20 + 'some words' + '}'*20)
+            self.assertEqual(text, 'some words')
+            self.assertEqual(counted, [])
+
+            text = latex_to_text('{'*20 + 'some words' + '}'*20 + 'x{y}')
+            self.assertEqual(text, 'some wordsxy')
+            self.assertEqual(counted, ['some words', 'x'])
+        finally:
+            latex2text._advance_textcol = _advance_textcol
+
+    def test_columns_after_an_object_that_is_not_a_string(self):
+        class AddsItself(object):
+            def __radd__(self, other):
+                return other + 'xyz'
+
+        l2t = TextcolRecorder()
+        l2t.latex_context.add_context_category('object', prepend=True, macros=[
+            MacroTextSpec('obj', simplify_repl=lambda n: AddsItself()),
+        ])
+        text = l2t.latex_to_text(r'ab\obj{}cd')
+        self.assertEqual(text, 'abxyzcd')
+        self.assertEqual(l2t.textcols, [0, 2, 5, 5])
+### END_TEST_PYLATEXENC_SKIP
+
     def test_advance_textcol(self):
         self.assertEqual(_advance_textcol(0, '', ''), (0, '',))
         self.assertEqual(_advance_textcol(0, '', 'ab'), (2, 'b',))

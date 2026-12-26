@@ -3110,6 +3110,11 @@ class LatexNodes2Text(object):
             # math mode, because the text filling never applies to a formula.
             textcol = 0
             last_char = '' # see _advance_textcol()
+            # What was added to `s` since `textcol` was last updated.  The
+            # update is put off until there is a node that needs to know the
+            # column.  Otherwise the text of a node would be counted once for
+            # each group that it is nested in, even if nothing follows it.
+            new_text = ''
             prev_node = None
             for node in nodelist:
                 if self._is_bare_macro_node(prev_node) and \
@@ -3131,9 +3136,13 @@ class LatexNodes2Text(object):
                         # putting it back here would defeat the joiner --
                         # '$4 \pi c$' would come out as '4π 𝑐' instead of '4π𝑐'.
                         s += prev_node.macro_post_space
-                        textcol, last_char = _advance_textcol(
-                            textcol, last_char, prev_node.macro_post_space
-                        )
+                        new_text += prev_node.macro_post_space
+
+                if new_text:
+                    textcol, last_char = _advance_textcol(
+                        textcol, last_char, new_text
+                    )
+                    new_text = ''
 
                 r = self.node_to_text(node, textcol=textcol)
 
@@ -3147,9 +3156,14 @@ class LatexNodes2Text(object):
                     # silently rendered.
                     prev_len = len(s)
                     s += r
-                    textcol, last_char = _advance_textcol(
-                        textcol, last_char, s[prev_len:]
-                    )
+                    if isinstance(r, str):
+                        new_text = r
+                    else:
+                        # An object that knows how to be added to a string.
+                        # Taking a slice of `s` in all cases would be slow in
+                        # JavaScript, where a slice of a string that was put
+                        # together from pieces first copies the whole string.
+                        new_text = s[prev_len:]
 
                 prev_node = node
 
