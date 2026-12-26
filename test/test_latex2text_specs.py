@@ -18,7 +18,7 @@
 
 import unittest
 
-from pylatexenc.latex2text import LatexNodes2Text
+from pylatexenc.latex2text import LatexNodes2Text, MacroTextSpec
 
 # The two default definition databases have to be imported from the modules
 # that hold them and threaded through explicitly, because the convenience
@@ -795,6 +795,77 @@ class TestTitleMacros(unittest.TestCase):
         self.assertEqual(lines[1], '    A')
         self.assertTrue(lines[2].startswith('    '))
         self.assertTrue(len(lines[2].strip()) > 0)
+
+    def test_title_fields_can_contain_other_macros(self):
+        self.assertEqual(
+            convert(r'\title{On \emph{x} and $\alpha$}'
+                    r'\author{\textbf{A} B}\date{D}\maketitle'),
+            u'On \U0001D465 and \u03b1\n    \U0001D400 B\n    D\n==========\n\n'
+        )
+
+    def test_maketitle_gives_nothing_inside_of_a_title_field(self):
+        # this would be an endless recursion in LaTeX
+        self.assertEqual(
+            convert(r'\title{T\maketitle}\author{A\maketitle}\date{D\maketitle}'
+                    r'\maketitle'),
+            'T\n    A\n    D\n=====\n\n'
+        )
+        # also if a field is set within another one
+        self.assertEqual(
+            convert(r'\author{A}\date{D}'
+                    r'\title{T\title{U}\maketitle}\maketitle'),
+            'T\n    A\n    D\n=====\n\n'
+        )
+
+    def test_repeated_maketitle_in_the_title_does_not_blow_up(self):
+        # each repetition used to multiply the length of the text by four, so
+        # that a few hundred characters of input were enough to exhaust the
+        # memory
+        self.assertEqual(
+            convert(r'\author{A}\date{D}\title{x}'
+                    + '\\title{y\\maketitle\\maketitle}' * 6 + r'\maketitle'),
+            'y\n    A\n    D\n=====\n\n'
+        )
+
+    def test_nested_title_fields_do_not_blow_up(self):
+        depth = 8
+        for macro in ('title', 'author', 'date'):
+            text = convert(r'\title{T}\author{A}\date{D}'
+                           + ('\\' + macro + '{') * depth + 'x'
+                           + '}\\maketitle' * depth)
+            # only the '\maketitle' that follows the outermost field counts
+            self.assertTrue(len(text) < 30)
+
+    def test_maketitle_works_again_after_a_title_field(self):
+        l2t = LatexNodes2Text(latex_context=get_latex2text_default_context_db())
+        def to_text(latex):
+            return l2t.latex_to_text(
+                latex, latex_context=get_latexwalker_default_context_db()
+            )
+        self.assertEqual(
+            to_text(r'\author{A}\date{D}\title{T\title{U}\maketitle}\maketitle'),
+            'T\n    A\n    D\n=====\n\n'
+        )
+        self.assertEqual(to_text(r'\maketitle'), 'T\n    A\n    D\n=====\n\n')
+
+    def test_maketitle_works_again_after_an_error_in_a_title_field(self):
+        def raise_error(node):
+            raise ValueError("an error in the title")
+
+        latex_context = get_latex2text_default_context_db()
+        latex_context.add_context_category(
+            'test-error', prepend=True,
+            macros=[ MacroTextSpec('raiseerror', simplify_repl=raise_error) ]
+        )
+        l2t = LatexNodes2Text(latex_context=latex_context)
+        def to_text(latex):
+            return l2t.latex_to_text(
+                latex, latex_context=get_latexwalker_default_context_db()
+            )
+        to_text(r'\title{T}\author{A}\date{D}')
+        with self.assertRaises(ValueError):
+            to_text(r'\title{\raiseerror}')
+        self.assertEqual(to_text(r'\maketitle'), 'T\n    A\n    D\n=====\n\n')
 
     def test_today(self):
         # the current date; its exact value is of course not ours to pin

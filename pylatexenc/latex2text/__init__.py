@@ -2735,6 +2735,11 @@ class LatexNodes2Text(object):
         self.tex_input_directory = None
         self.strict_input = True
 
+        # Whether we are currently converting the argument of '\title',
+        # '\author' or '\date'; see _doc_field_formatter() in
+        # _defaultspecs.py.
+        self._converting_doc_field = False
+
         if 'keep_inline_math' in flags:
             if 'math_mode' in flags:
                 raise TypeError("Cannot specify both math_mode= and keep_inline_math= "
