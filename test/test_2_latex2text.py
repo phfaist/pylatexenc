@@ -2126,6 +2126,156 @@ The Title
             shutil.rmtree(tempdir)
 
 
+    def _make_input_dirs(self):
+        # Create a temporary directory with the following contents and return
+        # its path; 'dir' is meant to be used as the input directory.
+        #
+        #     dir/inside.tex
+        #     dir/sub/
+        #     dir-other/secret.tex
+        #     outside/secret.tex
+        #     outside/secret.latex
+        #     outside/noext
+        #
+        tmpdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmpdir)
+        os.mkdir(os.path.join(tmpdir, 'dir'))
+        os.mkdir(os.path.join(tmpdir, 'dir', 'sub'))
+        os.mkdir(os.path.join(tmpdir, 'dir-other'))
+        os.mkdir(os.path.join(tmpdir, 'outside'))
+        for fn, contents in (
+                (os.path.join('dir', 'inside.tex'), 'INSIDE'),
+                (os.path.join('dir-other', 'secret.tex'), 'SECRET'),
+                (os.path.join('outside', 'secret.tex'), 'SECRET'),
+                (os.path.join('outside', 'secret.latex'), 'SECRET'),
+                (os.path.join('outside', 'noext'), 'SECRET'),
+        ):
+            with open(os.path.join(tmpdir, fn), 'w') as f:
+                f.write(contents)
+        return tmpdir
+
+    def _symlink_or_skip(self, target, linkname):
+        try:
+            os.symlink(target, linkname)
+        except (AttributeError, NotImplementedError, OSError):
+            self.skipTest("cannot create symbolic links here")
+
+    def _input_to_text(self, tmpdir, fn, **kwargs):
+        l2t = LatexNodes2Text()
+        l2t.set_tex_input_directory(os.path.join(tmpdir, 'dir'), **kwargs)
+        return l2t.latex_to_text(r'\input{' + fn + '}')
+
+    def test_input_strict_symlink_to_file_outside(self):
+        tmpdir = self._make_input_dirs()
+        for ext in ('.tex', '.latex'):
+            self._symlink_or_skip(
+                os.path.join(tmpdir, 'outside', 'secret' + ext),
+                os.path.join(tmpdir, 'dir', 'link-' + ext[1:] + ext)
+            )
+            for fn in ('link-' + ext[1:] + ext, 'link-' + ext[1:]):
+                self.assertEqual(self._input_to_text(tmpdir, fn), '')
+                # without strict_input, the link is followed
+                self.assertEqual(
+                    self._input_to_text(tmpdir, fn, strict_input=False),
+                    'SECRET'
+                )
+
+    def test_input_strict_symlink_to_directory_outside(self):
+        tmpdir = self._make_input_dirs()
+        self._symlink_or_skip(os.path.join(tmpdir, 'outside'),
+                              os.path.join(tmpdir, 'dir', 'linkdir'))
+        for fn in ('linkdir/secret.tex', 'linkdir/secret', 'linkdir/noext',
+                   'sub/../linkdir/secret'):
+            self.assertEqual(self._input_to_text(tmpdir, fn), '')
+            self.assertEqual(
+                self._input_to_text(tmpdir, fn, strict_input=False),
+                'SECRET'
+            )
+
+    def test_input_strict_symlink_inside(self):
+        tmpdir = self._make_input_dirs()
+        self._symlink_or_skip('inside.tex', os.path.join(tmpdir, 'dir', 'link1.tex'))
+        self._symlink_or_skip('inside.tex', os.path.join(tmpdir, 'dir', 'link2.latex'))
+        self._symlink_or_skip('inside.tex', os.path.join(tmpdir, 'dir', 'link3'))
+        self._symlink_or_skip(os.pardir, os.path.join(tmpdir, 'dir', 'sub', 'up'))
+        for fn in ('inside.tex', 'inside', 'link1.tex', 'link1', 'link2.latex', 'link2',
+                   'link3', 'sub/up/inside.tex', 'sub/up/inside', 'sub/up/link1'):
+            self.assertEqual(self._input_to_text(tmpdir, fn), 'INSIDE')
+            self.assertEqual(
+                self._input_to_text(tmpdir, fn, strict_input=False),
+                'INSIDE'
+            )
+
+    def test_input_strict_symlink_does_not_reveal_existence(self):
+        # Two links, to a file that exists and to one that doesn't.  Next to
+        # each there is a regular file that would be used if the link were
+        # simply considered as missing.
+        tmpdir = self._make_input_dirs()
+        for name, target in (('probe1', 'noext'), ('probe2', 'missing')):
+            self._symlink_or_skip(os.path.join(tmpdir, 'outside', target),
+                                  os.path.join(tmpdir, 'dir', name))
+            with open(os.path.join(tmpdir, 'dir', name + '.tex'), 'w') as f:
+                f.write('FALLBACK')
+            self.assertEqual(self._input_to_text(tmpdir, name), '')
+
+    def test_input_strict_symlink_loop(self):
+        # 'loop' points to itself; several python versions give up resolving the
+        # path there and don't resolve what comes after it.
+        tmpdir = self._make_input_dirs()
+        self._symlink_or_skip('loop', os.path.join(tmpdir, 'dir', 'loop'))
+        self._symlink_or_skip(os.path.join(tmpdir, 'outside', 'secret.tex'),
+                              os.path.join(tmpdir, 'dir', 'link.tex'))
+        self._symlink_or_skip('loop/../link.tex',
+                              os.path.join(tmpdir, 'dir', 'link2.tex'))
+        for fn in ('loop/../link.tex', 'loop/../link', 'loop/../link2.tex',
+                   'loop/../link2', 'loop'):
+            self.assertEqual(self._input_to_text(tmpdir, fn), '')
+
+    def test_input_strict_sibling_directory(self):
+        # 'dir-other' is not inside of 'dir', even though its name starts the
+        # same way
+        tmpdir = self._make_input_dirs()
+        for fn in ('../dir-other/secret.tex', '../dir-other/secret',
+                   os.path.join(tmpdir, 'dir-other', 'secret.tex')):
+            self.assertEqual(self._input_to_text(tmpdir, fn), '')
+            self.assertEqual(
+                self._input_to_text(tmpdir, fn, strict_input=False),
+                'SECRET'
+            )
+
+    def test_input_strict_filesystem_root(self):
+        # the root directory is the one whose path ends with a path separator
+        tmpdir = os.path.realpath(self._make_input_dirs())
+        l2t = LatexNodes2Text()
+        l2t.set_tex_input_directory(os.path.splitdrive(tmpdir)[0] + os.sep)
+        self.assertEqual(
+            l2t.read_input_file(os.path.join(tmpdir, 'dir', 'inside')),
+            'INSIDE'
+        )
+
+    def test_input_extension_precedence(self):
+        # the name as given comes first, then '.tex', then '.latex'; a directory
+        # with the given name ends the search, too
+        tempdir = tempfile.mkdtemp()
+        try:
+            for name in ('a', 'a.tex', 'a.latex', 'b.tex', 'b.latex', 'c.latex',
+                         'd.tex'):
+                with open(os.path.join(tempdir, name), 'w') as f:
+                    f.write('this is ' + name)
+            os.mkdir(os.path.join(tempdir, 'd'))
+
+            for strict_input in (True, False):
+                l2t = LatexNodes2Text()
+                l2t.set_tex_input_directory(tempdir, strict_input=strict_input)
+                self.assertEqual(l2t.read_input_file('a'), 'this is a')
+                self.assertEqual(l2t.read_input_file('b'), 'this is b.tex')
+                self.assertEqual(l2t.read_input_file('c'), 'this is c.latex')
+                self.assertEqual(l2t.read_input_file('d'), '')
+                self.assertEqual(l2t.read_input_file('e'), '')
+        finally:
+            shutil.rmtree(tempdir)
+
+
 
 
 

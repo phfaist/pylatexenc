@@ -2864,6 +2864,11 @@ class LatexNodes2Text(object):
         a subtree of the reference input directory (after canonicalizing the
         paths and resolving all symlinks).
 
+        If there is no file of the given name, then the extensions '.tex' and
+        '.latex' are tried, in this order.  The check of `strict_input=True`
+        applies to each of these names, i.e., also to the file that is read in
+        the end.
+
         If `set_tex_input_directory()` was not called, or if it was called with
         a value of `None`, then no file system access is attempted an an empty
         string is returned.
