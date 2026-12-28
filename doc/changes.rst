@@ -16,7 +16,68 @@ pylatexenc 3.0
   might get different <new-in-pylatexenc-3-details-v3-might-get-different>`,
   especially if you're using some more advanced features of `pylatexenc`.
 
+- Includes the security fixes of `pylatexenc 2.12`, see below.  The pre-releases up
+  to 3.0 beta 2 are affected by most of these issues, too.  One further issue of
+  this kind, which existed only in pre-releases, is also fixed: lists nested in the
+  label of an ``\item[...]`` multiplied the length of the output.  The lines of an
+  item are now indented at most as far as for a label that is 80 characters wide.
 
+- `latex2text`: The content of ``\verb`` is no longer dropped (:issue:`146`,
+  :pr:`149`).
+
+- `latex2text`: The macros ``\raisebox``, ``\rotatebox``, ``\scalebox``,
+  ``\resizebox``, ``\parbox``, ``\makebox``, ``\framebox``, and ``\savebox``, and the
+  environment ``{minipage}``, no longer write their layout arguments into the text
+  (:issue:`147`, :pr:`150`).  In the node tree, these arguments are now parsed
+  arguments of the macro or environment.
+
+- `latex2text`: The content of ``\phantom`` no longer appears in the text
+  (:issue:`148`, :pr:`150`).
+
+- Change since the pre-release 3.0 beta 2: in formulas, there is no longer a space
+  between a letter and its accent, as in ``$\hat{H}_{AB}$``.
+
+
+pylatexenc 2.12
+===============
+
+This release fixes security issues.  You should upgrade if you process LaTeX code
+or input files that come from other people.
+
+- `latex2text`: With `strict_input=True` in
+  :py:meth:`~pylatexenc.latex2text.LatexNodes2Text.set_tex_input_directory()`,
+  the macros ``\input`` and ``\include`` could still read files outside of the
+  given directory:
+
+  + through a symbolic link ``link.tex``, if the macro was called without the
+    file extension as ``\input{link}``;
+
+  + through any symbolic link, if the directory also contained a symbolic link
+    that points to itself (depending on the python version);
+
+  + without any symbolic link, in a neighboring directory whose name starts with
+    the name of the given directory, as in ``\input{../dir-other/file}`` for the
+    directory ``dir``.
+
+  The extensions ``.tex`` and ``.latex`` are now added to the file name exactly as
+  it is given.  For instance, ``\input{name/}`` no longer finds ``name.tex``.
+
+- `latex2text`: A very short input could exhaust the memory, because each level or
+  repetition of certain constructs multiplied the length of the output:
+
+  + Nested accent macros, as in ``\'{\'{\'{x}}}``.  A character that already has
+    accents now gets a further accent only once.
+
+  + Nested matrix environments.  Cells that are wider than 80 characters are no
+    longer taken into account for aligning the columns.
+
+  + ``\maketitle`` inside of the argument of ``\title``, ``\author``, or
+    ``\date``.  It is now ignored there.
+
+- `latexwalker`: The time to parse nested macros or environments with unclosed
+  arguments, as in ``\frac{\frac{\frac{``, no longer doubles with each level.
+
+- `latex2text`: A matrix environment without any cells no longer raises an error.
 
 pylatexenc 2.11
 ===============
