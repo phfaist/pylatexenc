@@ -3,6 +3,47 @@ Changes
 ============
 
 
+pylatexenc 2.12
+===============
+
+This release fixes security issues.  You should upgrade if you process LaTeX code
+or input files that come from other people.
+
+- `latex2text`: With `strict_input=True` in
+  :py:meth:`~pylatexenc.latex2text.LatexNodes2Text.set_tex_input_directory()`,
+  the macros ``\input`` and ``\include`` could still read files outside of the
+  given directory:
+
+  + through a symbolic link ``link.tex``, if the macro was called without the
+    file extension as ``\input{link}``;
+
+  + through any symbolic link, if the directory also contained a symbolic link
+    that points to itself (depending on the python version);
+
+  + without any symbolic link, in a neighboring directory whose name starts with
+    the name of the given directory, as in ``\input{../dir-other/file}`` for the
+    directory ``dir``.
+
+  The extensions ``.tex`` and ``.latex`` are now added to the file name exactly as
+  it is given.  For instance, ``\input{name/}`` no longer finds ``name.tex``.
+
+- `latex2text`: A very short input could exhaust the memory, because each level or
+  repetition of certain constructs multiplied the length of the output:
+
+  + Nested accent macros, as in ``\'{\'{\'{x}}}``.  A character that already has
+    accents now gets a further accent only once.
+
+  + Nested matrix environments.  Cells that are wider than 80 characters are no
+    longer taken into account for aligning the columns.
+
+  + ``\maketitle`` inside of the argument of ``\title``, ``\author``, or
+    ``\date``.  It is now ignored there.
+
+- `latexwalker`: The time to parse nested macros or environments with unclosed
+  arguments, as in ``\frac{\frac{\frac{``, no longer doubles with each level.
+
+- `latex2text`: A matrix environment without any cells no longer raises an error.
+
 pylatexenc 2.11
 ===============
 
