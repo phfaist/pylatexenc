@@ -96,6 +96,18 @@ class TestLatexEncode(unittest.TestCase, ProvideAssertCmds):
         self.assertEqual(u.unicode_to_latex(ascii_chars_convert),
                          " '' \\# \\$ \\% \\& {\\textbackslash} \\_ \\{ \\} {\\textasciitilde} ")
 
+    def test_double_acute_and_cyrillic_accents(self):
+
+        u = UnicodeToLatexEncoder(
+            conversion_rules=lenc_get_builtin.get_builtin_conversion_rules('defaults')
+        )
+        self.assertEqual(u.unicode_to_latex("Szűcs, Szúcs, Ű, Ú"),
+                         r"Sz\H{u}cs, Sz\'ucs, \H{U}, \'U")
+        self.assertEqual(u.unicode_to_latex("Ѓ, ѓ, Ќ, ќ"),
+                         r"{\'\CYRG}, {\'\cyrg}, {\'\CYRK}, {\'\cyrk}")
+        self.assertEqual(u.unicode_to_latex("Ѐ, ѐ, Ѝ, ѝ"),
+                         r"{\`\CYRE}, {\`\cyre}, {\`\CYRI}, {\`\cyri}")
+
     def test_basic_callable_replacement_latex_protection(self):
         u = UnicodeToLatexEncoder(
             conversion_rules=lenc_get_builtin.get_builtin_conversion_rules('defaults'),

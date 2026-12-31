@@ -300,8 +300,8 @@
 0x016D [LATIN SMALL LETTER U WITH BREVE]                     |{\u{u}}|
 0x016E [LATIN CAPITAL LETTER U WITH RING ABOVE]              |{\r{U}}|
 0x016F [LATIN SMALL LETTER U WITH RING ABOVE]                |{\r{u}}|
-0x0170 [LATIN CAPITAL LETTER U WITH DOUBLE ACUTE]            |{\'{U}}|
-0x0171 [LATIN SMALL LETTER U WITH DOUBLE ACUTE]              |{\'{u}}|
+0x0170 [LATIN CAPITAL LETTER U WITH DOUBLE ACUTE]            |{\H{U}}|
+0x0171 [LATIN SMALL LETTER U WITH DOUBLE ACUTE]              |{\H{u}}|
 0x0172 [LATIN CAPITAL LETTER U WITH OGONEK]                  |{\k{U}}|
 0x0173 [LATIN SMALL LETTER U WITH OGONEK]                    |{\k{u}}|
 0x0174 [LATIN CAPITAL LETTER W WITH CIRCUMFLEX]              |{\^{W}}|
@@ -421,7 +421,7 @@
 0x0400 [CYRILLIC CAPITAL LETTER IE WITH GRAVE]               |{\`\CYRE}|
 0x0401 [CYRILLIC CAPITAL LETTER IO]                          |{\CYRYO}|
 0x0402 [CYRILLIC CAPITAL LETTER DJE]                         |{\CYRDJE}|
-0x0403 [CYRILLIC CAPITAL LETTER GJE]                         |{\`\CYRG}|
+0x0403 [CYRILLIC CAPITAL LETTER GJE]                         |{\'\CYRG}|
 0x0404 [CYRILLIC CAPITAL LETTER UKRAINIAN IE]                |{\CYRIE}|
 0x0405 [CYRILLIC CAPITAL LETTER DZE]                         |{\CYRDZE}|
 0x0406 [CYRILLIC CAPITAL LETTER BYELORUSSIAN-UKRAINIAN I]    |{\CYRII}|
@@ -430,7 +430,7 @@
 0x0409 [CYRILLIC CAPITAL LETTER LJE]                         |{\CYRLJE}|
 0x040A [CYRILLIC CAPITAL LETTER NJE]                         |{\CYRNJE}|
 0x040B [CYRILLIC CAPITAL LETTER TSHE]                        |{\CYRTSHE}|
-0x040C [CYRILLIC CAPITAL LETTER KJE]                         |{\`\CYRK}|
+0x040C [CYRILLIC CAPITAL LETTER KJE]                         |{\'\CYRK}|
 0x040D [CYRILLIC CAPITAL LETTER I WITH GRAVE]                |{\`\CYRI}|
 0x040E [CYRILLIC CAPITAL LETTER SHORT U]                     |{\CYRUSHRT}|
 0x040F [CYRILLIC CAPITAL LETTER DZHE]                        |{\CYRDZHE}|
@@ -501,7 +501,7 @@
 0x0450 [CYRILLIC SMALL LETTER IE WITH GRAVE]                 |{\`\cyre}|
 0x0451 [CYRILLIC SMALL LETTER IO]                            |{\cyryo}|
 0x0452 [CYRILLIC SMALL LETTER DJE]                           |{\cyrdje}|
-0x0453 [CYRILLIC SMALL LETTER GJE]                           |{\`\cyrg}|
+0x0453 [CYRILLIC SMALL LETTER GJE]                           |{\'\cyrg}|
 0x0454 [CYRILLIC SMALL LETTER UKRAINIAN IE]                  |{\cyrie}|
 0x0455 [CYRILLIC SMALL LETTER DZE]                           |{\cyrdze}|
 0x0456 [CYRILLIC SMALL LETTER BYELORUSSIAN-UKRAINIAN I]      |{\cyrii}|
@@ -510,7 +510,7 @@
 0x0459 [CYRILLIC SMALL LETTER LJE]                           |{\cyrlje}|
 0x045A [CYRILLIC SMALL LETTER NJE]                           |{\cyrnje}|
 0x045B [CYRILLIC SMALL LETTER TSHE]                          |{\cyrtshe}|
-0x045C [CYRILLIC SMALL LETTER KJE]                           |{\`\cyrk}|
+0x045C [CYRILLIC SMALL LETTER KJE]                           |{\'\cyrk}|
 0x045D [CYRILLIC SMALL LETTER I WITH GRAVE]                  |{\`\cyri}|
 0x045E [CYRILLIC SMALL LETTER SHORT U]                       |{\cyrushrt}|
 0x045F [CYRILLIC SMALL LETTER DZHE]                          |{\cyrdzhe}|
